@@ -31,13 +31,40 @@ const FAKE_FS: Record<string, { dirs: string[]; fonts: string[]; files: string[]
     files: ['a.pdf'],
   },
   '/storage/emulated/0/Fonts': {
-    dirs: [],
+    dirs: ['PingFang_SC'],
     fonts: ['OPPOSans.ttf', 'SourceHanSansCN.ttf', 'Inter-Variable.otf'],
+    files: [],
+  },
+  '/storage/emulated/0/Fonts/PingFang_SC': {
+    dirs: [],
+    fonts: [
+      'PingFangSC-Thin.ttf',
+      'PingFangSC-Light.ttf',
+      'PingFangSC-Regular.ttf',
+      'PingFangSC-Medium.ttf',
+      'PingFangSC-Semibold.ttf',
+      'PingFangSC-Bold.ttf',
+    ],
     files: [],
   },
   '/storage/emulated/0/Documents': { dirs: [], fonts: [], files: ['notes.txt'] },
   '/storage/emulated/0/字体': { dirs: [], fonts: ['思源黑体.ttf', '霞鹜文楷.ttf'], files: [] },
 };
+
+// dev 模式保存内存状态, 便于测试单/多字重切换与页面刷新状态一致
+let mockSlotModes = 'hans=single\nhant=single\nen=single';
+const MOCK_TEST_FONTS = [
+  'hans.ttf',
+  'hant.ttf',
+  'en.ttf',
+  'mono.ttf',
+  'emoji.ttf',
+  'multi-hans-300.ttf',
+  'multi-hans-400.ttf',
+  'multi-hans-700.ttf',
+  'multi-en-400.ttf',
+  'multi-en-700.ttf',
+];
 
 async function mockExec(command: string): Promise<ExecResult> {
   const fake = (stdout = ''): ExecResult => ({ errno: 0, stdout, stderr: '' });
@@ -46,6 +73,15 @@ async function mockExec(command: string): Promise<ExecResult> {
     new Promise<ExecResult>((r) => setTimeout(() => r(fake(stdout)), 200));
   const slowFail = (stderr: string) =>
     new Promise<ExecResult>((r) => setTimeout(() => r(fail(stderr)), 200));
+
+  // 字体测试: 模拟 FONT 字体已放入 webroot/fonts-test, 返回可用字体列表
+  // (须放在通用 find 匹配之前, 否则 listFontsDir 的无 -print0 命令会被拦截)
+  if (command.includes('fonts-test')) {
+    if (command.includes('-type f')) {
+      return slow(MOCK_TEST_FONTS.join('\n'));
+    }
+    return fake('');
+  }
 
   // find 命令: 解析路径与类型 (d/f), 返回假目录/文件, 以 NUL 分隔 (与 -print0 一致)
   if (command.startsWith('find ')) {
@@ -61,15 +97,29 @@ async function mockExec(command: string): Promise<ExecResult> {
     return slow(lines.join('\0'));
   }
 
-  // 字体测试: 模拟 FONT 字体已放入 webroot/fonts-test, 返回可用字体列表
-  if (command.includes('fonts-test')) {
-    return slow('hans.ttf\nhant.ttf\nen.ttf\nmono.ttf\nemoji.ttf');
+  // 槽位模式读写: FONTS/slot-modes.txt
+  if (command.includes('slot-modes.txt')) {
+    if (command.includes('printf')) {
+      const m = command.match(/printf '%s\\n' '([^']*)'/);
+      if (m) mockSlotModes = m[1];
+      return fake('');
+    }
+    return slow(mockSlotModes);
   }
 
+  if (command.includes('mkdir -p')) return fake('');
   if (command.includes('rm -f')) return fake('');
   if (command.includes('cp -f')) return fake('');
   if (command.includes('apply.sh')) {
-    return fake('[*] 安装: SysSans-Hans-Regular.ttf (模拟)\n[*] 全部完成, 重启后生效 (模拟)');
+    const lines = ['[*] 安装简体字体...', '[*] 安装: SysSans-Hans-Regular.ttf (模拟)'];
+    if (mockSlotModes.includes('hans=multi')) {
+      lines.push('[*] 安装: FontMM-Hans-300.ttf (模拟)', '[*] 安装: FontMM-Hans-700.ttf (模拟)');
+    }
+    if (mockSlotModes.includes('en=multi')) {
+      lines.push('[*] 检查英文多字重 400 (模拟)', '[*] 安装: FontMM-En-700.ttf (模拟)');
+    }
+    lines.push('[✓] 字体配置 XML 同步完成 (模拟)', '[*] 全部完成, 重启后生效 (模拟)');
+    return fake(lines.join('\n'));
   }
   // 字重覆写模式: cat 返回已选 '1' (裁切), echo 写入模拟成功
   if (command.includes('wght-mode.txt')) {
@@ -284,15 +334,19 @@ export async function getSystemInfo(): Promise<SystemInfo> {
       'ro.product.cpu.abi',
     ];
     const { errno, stdout } = await exec(
-      `${props.map((p) => `getprop ${p}`).join('; ')}; ls -1 '${MODULE_FONTS_DIR}'/*.ttf 2>/dev/null`,
+      `${props.map((p) => `getprop ${p}`).join('; ')}; find '${MODULE_FONTS_DIR}' -maxdepth 3 -type f -name '*.ttf' 2>/dev/null || true`,
     );
     if (errno === 0) {
       const lines = stdout.split('\n');
       [info.androidVersion, info.sdk, info.deviceModel, info.abi] = lines
         .slice(0, 4)
         .map((l) => l.trim());
-      // 剩余行是 FONTS/ 中实际存在的字体文件名
-      info.fontCount = lines.slice(4).filter((l) => l.trim() && l.endsWith('.ttf')).length;
+      // 剩余行是 FONTS/ 与 FONTS/multi/ 中的用户字体 (排除隐藏中转文件如 .en-subset.ttf)
+      info.fontCount = lines.slice(4).filter((raw) => {
+        const p = raw.trim();
+        const base = p.slice(p.lastIndexOf('/') + 1);
+        return p.endsWith('.ttf') && !base.startsWith('.');
+      }).length;
     }
   } catch {
     // 读取失败时保持空值, 由 UI 显示占位

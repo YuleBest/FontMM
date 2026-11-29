@@ -1,9 +1,9 @@
 import { exec, shellQuote, toast } from './ksu';
-import { copyFont, pickWghtRange, refreshEnSubset, renderSlots, setApplying, slots } from './slots';
-import { applyWghtOverride, getSelectedWghtMode, writeWghtMode } from './wght';
-import { invalidateTestFonts } from './testFonts';
+import { canApply, copyFont, refreshEnSubset, renderSlots, setApplying, slots } from './slots';
+import { getSelectedWghtMode, writeWghtMode } from './wght';
+import { writeSlotModes } from './fontFiles';
 import { applyBtn } from './dom';
-import { FONTS_DIR } from './constants';
+import { FONTS_DIR, MULTI_DIR, MULTI_WEIGHTS } from './constants';
 
 const logDialog = document.getElementById('log-dialog') as any;
 const logContent = document.getElementById('log-content')!;
@@ -12,67 +12,65 @@ document.getElementById('log-close')?.addEventListener('click', () => {
   logDialog.open = false;
 });
 
+async function syncSingleSlot(key: 'hans' | 'hant' | 'en' | 'mono' | 'emoji'): Promise<void> {
+  const slot = slots[key];
+  const dest = `${FONTS_DIR}/${key}.ttf`;
+  if (slot.path) {
+    if (slot.path !== dest) await copyFont(slot.path, dest);
+  } else {
+    await exec(`rm -f ${shellQuote(dest)}`);
+  }
+}
+
+async function syncMultiSlot(key: 'hans' | 'hant' | 'en'): Promise<void> {
+  const slot = slots[key];
+  const dir = `${MULTI_DIR}/${key}`;
+  await exec(`mkdir -p ${shellQuote(dir)}`);
+  for (const w of MULTI_WEIGHTS) {
+    const entry = slot.multiWeights?.[w];
+    const dest = `${dir}/${w}.ttf`;
+    if (entry?.path) {
+      if (entry.path !== dest) await copyFont(entry.path, dest);
+    } else {
+      const sub = key === 'en' ? ` ${shellQuote(`${dir}/.subset-${w}.ttf`)}` : '';
+      await exec(`rm -f ${shellQuote(dest)}${sub}`);
+    }
+  }
+}
+
 async function apply() {
-  if (!slots.hans.path) return;
+  if (!canApply()) return;
   setApplying(true);
   renderSlots();
   try {
-    // 字重范围覆写: 用 UI 当前模式 (持久化到 FONTS/wght-mode.txt), 仅当存在可变字体且模式非 0 时处理
-    const wghtMode = getSelectedWghtMode();
-    await writeWghtMode(wghtMode);
-    const wghtPick = pickWghtRange();
-    if (wghtMode !== 0 && wghtPick) {
-      // Go 程序自行读取 wght-map.txt (mode 3)
-      await applyWghtOverride(wghtMode, wghtPick.min, wghtPick.max);
-    }
+    // 保存各槽位模式 (可变字体/多字重) 与字重覆写模式; 两种模式的字体文件互不删除
+    await writeSlotModes({
+      hans: slots.hans.mode,
+      hant: slots.hant.mode,
+      en: slots.en.mode,
+    });
+    await writeWghtMode(getSelectedWghtMode());
 
-    // 启动加载的字体 path 即 FONT/ 内的文件, 无需再复制
-    if (slots.hans.path !== `${FONTS_DIR}/hans.ttf`) {
-      await copyFont(slots.hans.path, `${FONTS_DIR}/hans.ttf`);
-    }
-
-    if (slots.hant.path) {
-      if (slots.hant.path !== `${FONTS_DIR}/hant.ttf`) {
-        await copyFont(slots.hant.path, `${FONTS_DIR}/hant.ttf`);
+    for (const key of ['hans', 'hant', 'en'] as const) {
+      if (slots[key].mode === 'multi') {
+        await syncMultiSlot(key);
+      } else {
+        await syncSingleSlot(key);
       }
-    } else {
-      await exec(`rm -f ${shellQuote(`${FONTS_DIR}/hant.ttf`)}`);
     }
+    await syncSingleSlot('mono');
+    await syncSingleSlot('emoji');
 
-    if (slots.en.path) {
-      if (slots.en.path !== `${FONTS_DIR}/en.ttf`) {
-        await copyFont(slots.en.path, `${FONTS_DIR}/en.ttf`);
-      }
-    } else {
-      await exec(`rm -f ${shellQuote(`${FONTS_DIR}/en.ttf`)}`);
-    }
-
-    if (slots.mono.path) {
-      if (slots.mono.path !== `${FONTS_DIR}/mono.ttf`) {
-        await copyFont(slots.mono.path, `${FONTS_DIR}/mono.ttf`);
-      }
-    } else {
-      await exec(`rm -f ${shellQuote(`${FONTS_DIR}/mono.ttf`)}`);
-    }
-
-    if (slots.emoji.path) {
-      if (slots.emoji.path !== `${FONTS_DIR}/emoji.ttf`) {
-        await copyFont(slots.emoji.path, `${FONTS_DIR}/emoji.ttf`);
-      }
-    } else {
-      await exec(`rm -f ${shellQuote(`${FONTS_DIR}/emoji.ttf`)}`);
-    }
-
+    // apply.sh 会完成系统字体复制、英文单/多字重子集化以及 fontmm-wght -sync XML 同步
     const { errno, stdout, stderr } = await exec('sh /data/adb/modules/FontMM/apply.sh');
-    if (errno !== 0) throw new Error(stderr || 'apply.sh 执行失败');
+    if (errno !== 0) throw new Error(stderr || stdout || 'apply.sh 执行失败');
 
     if (logContent && logDialog) {
       logContent.textContent = stdout;
       logDialog.open = true;
     }
     toast('字体已应用，重启后生效');
-    // 字体已变化: 下次进入测试页时重新加载
-    invalidateTestFonts();
+    document.dispatchEvent(new CustomEvent('fonts-changed'));
   } catch (e) {
     toast(`应用失败: ${String(e)}`);
   } finally {

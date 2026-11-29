@@ -52,14 +52,38 @@ export async function readFontInfo(file: string): Promise<FontInfo> {
       'emoji.ttf': { name: 'Noto Color Emoji', size: '9.8 MB', variable: false },
     };
     const mock = MOCK_FONT_INFO[file];
-    return mock
-      ? {
-          name: mock.name,
-          sizeText: mock.size,
-          isVariable: mock.variable,
-          wghtRange: mock.wght,
-        }
-      : {};
+    if (mock) {
+      return {
+        name: mock.name,
+        sizeText: mock.size,
+        isVariable: mock.variable,
+        wghtRange: mock.wght,
+      };
+    }
+    const multiMatch = file.match(/^multi-(hans|hant|en)-(\d+)\.ttf$/);
+    if (multiMatch) {
+      const slot = multiMatch[1];
+      const w = multiMatch[2];
+      const baseName =
+        slot === 'hans' ? 'PingFang SC' : slot === 'hant' ? 'PingFang TC' : 'SF Pro Text';
+      const weightLabel: Record<string, string> = {
+        '100': 'Thin',
+        '200': 'ExtraLight',
+        '300': 'Light',
+        '400': 'Regular',
+        '500': 'Medium',
+        '600': 'SemiBold',
+        '700': 'Bold',
+        '800': 'ExtraBold',
+        '900': 'Black',
+      };
+      return {
+        name: `${baseName} ${weightLabel[w] ?? w}`,
+        sizeText: slot === 'en' ? '640 KB' : '11.8 MB',
+        isVariable: false,
+      };
+    }
+    return {};
   }
   try {
     const res = await fetch(`fonts-test/${file}`);

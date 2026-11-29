@@ -1,26 +1,33 @@
 import { exec, shellQuote } from './ksu';
-import { FONTS_DIR, TEST_FONT_DIR } from './constants';
+import { FONTS_DIR, MULTI_DIR, MULTI_WEIGHTS, SLOT_MODES_FILE, TEST_FONT_DIR } from './constants';
 import { formatSize } from './fontInfo';
+import type { MultiSlotKey, SlotMode, WeightLevel } from './types';
 
-// 复制 FONT/ 到 webroot/fonts-test, 供页面加载与名称解析
+// 复制 FONTS/ 到 webroot/fonts-test, 供页面加载与名称解析
 // (WebView 无法直接访问模块外部目录, 符号链接在真机也不可靠, 直接复制)
 //
-// 只复制 5 个槽位对应的文件: FONTS/ 下还可能有 apply.sh 生成的中转文件
-// (如 .en-subset.ttf), 它们不是用户选择的字体, 复制过去只是浪费开销。
-//
-// 注意结尾必须加 `:` —— 否则最后一个不存在的槽位会让整段脚本以非 0 退出
-// ([ -f ] 条件失败), 而 exec 只看整体退出码, 上游就会误判为"复制失败"
-// 并把所有槽位当空处理 (issue #11: 只选中文字体时名称全不显示)。
+// 只复制单字体槽位与多字重槽位的用户字体, 跳过 .en-subset.ttf / .subset-*.ttf 等中转文件。
+// 结尾加 `:` 保证任一可选文件不存在时整体退出码仍为 0 (issue #11)。
 const SLOT_FILES = ['hans.ttf', 'hant.ttf', 'en.ttf', 'mono.ttf', 'emoji.ttf'];
+const MULTI_SLOTS: MultiSlotKey[] = ['hans', 'hant', 'en'];
 
 export async function ensureFontsCopy(): Promise<string[]> {
+  const multiCmds: string[] = [];
+  for (const s of MULTI_SLOTS) {
+    for (const w of MULTI_WEIGHTS) {
+      multiCmds.push(
+        `[ -f '${MULTI_DIR}/${s}/${w}.ttf' ] && cp -f '${MULTI_DIR}/${s}/${w}.ttf' '${TEST_FONT_DIR}/multi-${s}-${w}.ttf'`,
+      );
+    }
+  }
   const copyCmd = [
     `rm -rf '${TEST_FONT_DIR}'`,
     `mkdir -p '${TEST_FONT_DIR}'`,
     ...SLOT_FILES.map(
       (f) => `[ -f '${FONTS_DIR}/${f}' ] && cp -f '${FONTS_DIR}/${f}' '${TEST_FONT_DIR}/${f}'`,
     ),
-    ':', // 兜底: 保证整体退出码为 0 (见上)
+    ...multiCmds,
+    ':', // 兜底: 保证整体退出码为 0
   ].join('\n');
   try {
     const { errno } = await exec(copyCmd);
@@ -31,7 +38,7 @@ export async function ensureFontsCopy(): Promise<string[]> {
   return listFontsDir();
 }
 
-// 列出 fonts-test/ 下的字体文件 (每行一个完整路径)
+// 列出 fonts-test/ 下的字体文件名 (不含目录前缀)
 export async function listFontsDir(): Promise<string[]> {
   try {
     const { errno, stdout } = await exec(
@@ -48,11 +55,41 @@ export async function listFontsDir(): Promise<string[]> {
   }
 }
 
+// 读取槽位模式配置 (FONTS/slot-modes.txt), 缺失时全部默认 'single'
+export async function readSlotModes(): Promise<Record<MultiSlotKey, SlotMode>> {
+  const modes: Record<MultiSlotKey, SlotMode> = { hans: 'single', hant: 'single', en: 'single' };
+  try {
+    const { errno, stdout } = await exec(`cat ${shellQuote(SLOT_MODES_FILE)} 2>/dev/null || true`);
+    if (errno !== 0) return modes;
+    for (const raw of stdout.split('\n')) {
+      const line = raw.split('#')[0].trim();
+      const idx = line.indexOf('=');
+      if (idx <= 0) continue;
+      const k = line.slice(0, idx).trim();
+      const v = line.slice(idx + 1).trim();
+      if ((k === 'hans' || k === 'hant' || k === 'en') && (v === 'single' || v === 'multi')) {
+        modes[k] = v;
+      }
+    }
+  } catch {
+    // 忽略读取失败
+  }
+  return modes;
+}
+
+// 写入槽位模式配置 (FONTS/slot-modes.txt)
+export async function writeSlotModes(modes: Record<MultiSlotKey, SlotMode>): Promise<void> {
+  const content = `hans=${modes.hans}\nhant=${modes.hant}\nen=${modes.en}`;
+  await exec(
+    `mkdir -p ${shellQuote(FONTS_DIR)} && printf '%s\\n' ${shellQuote(content)} > ${shellQuote(SLOT_MODES_FILE)}`,
+  );
+}
+
 // 英文字体子集文件: apply.sh 子集化成功时写入 FONTS/.en-subset.ttf (issue #10),
 // 安装到 system/fonts 的就是它, 大小通常比原字体小两个数量级 (issue #14)。
 export const EN_SUBSET_FILE = `${FONTS_DIR}/.en-subset.ttf`;
 
-// 读取英文子集大小 (无子集返回 null)。
+// 读取英文单字体子集大小 (无子集返回 null)。
 // 要求子集比 en.ttf 新 —— 换过英文字体但还没重新应用时, 旧子集不该继续展示。
 export async function getEnSubsetSizeText(): Promise<string | null> {
   // dev 假数据: 真机没应用过就没有该文件, 徽标无从预览
@@ -68,4 +105,35 @@ export async function getEnSubsetSizeText(): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+// 读取英文多字重各档位的子集大小 (无子集时不包含该字重)
+export async function getEnMultiSubsetSizes(
+  weights: WeightLevel[],
+): Promise<Partial<Record<WeightLevel, string>>> {
+  const out: Partial<Record<WeightLevel, string>> = {};
+  if (weights.length === 0) return out;
+  if (import.meta.env.DEV) {
+    for (const w of weights) out[w] = `${170 + Math.round(w / 20)} KB`;
+    return out;
+  }
+  const checks = weights.map((w) => {
+    const sub = shellQuote(`${MULTI_DIR}/en/.subset-${w}.ttf`);
+    const orig = shellQuote(`${MULTI_DIR}/en/${w}.ttf`);
+    return `if [ -f ${sub} ] && [ ${sub} -nt ${orig} ]; then echo "${w}:$(wc -c < ${sub})"; fi`;
+  });
+  try {
+    const { errno, stdout } = await exec(checks.join('; '));
+    if (errno !== 0) return out;
+    for (const line of stdout.split('\n')) {
+      const m = line.trim().match(/^(\d+):(\d+)$/);
+      if (!m) continue;
+      const w = Number(m[1]) as WeightLevel;
+      const bytes = Number(m[2]);
+      if (Number.isFinite(bytes) && bytes > 0) out[w] = formatSize(bytes);
+    }
+  } catch {
+    // 忽略读取失败
+  }
+  return out;
 }

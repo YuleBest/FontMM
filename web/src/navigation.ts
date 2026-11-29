@@ -1,4 +1,4 @@
-import { slots } from './slots';
+import { canApply } from './slots';
 import { loadHome } from './home';
 import { loadTestFonts } from './testFonts';
 import { applyBtn, rebootBtn } from './dom';
@@ -42,8 +42,8 @@ function showView(index: number) {
   views.forEach((v, i) => v.classList.toggle('active', i === target));
   // 轨道滑动切换动画
   viewTrack.style.transform = `translateX(${-target * 100}%)`;
-  // 悬浮应用按钮仅配置页显示, 且未选简体字体时不展示
-  applyFab.style.display = target === 1 && slots.hans.path ? '' : 'none';
+  // 悬浮应用按钮仅配置页显示, 且简体槽位在当前模式下已配置字体时才展示
+  applyFab.style.display = target === 1 && canApply() ? '' : 'none';
   // 重启按钮仅主页显示 (visibility 保持顶栏布局不跳动)
   if (rebootBtn) rebootBtn.style.visibility = target === 0 ? 'visible' : 'hidden';
   // 同步底部导航高亮

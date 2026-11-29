@@ -1,42 +1,76 @@
 import { fontPicker } from './fontPicker';
 import { exec, shellQuote } from './ksu';
 import { readFontInfo } from './fontInfo';
-import { ensureFontsCopy, getEnSubsetSizeText } from './fontFiles';
-import { FONTS_DIR, TEST_FONT_DIR } from './constants';
+import {
+  ensureFontsCopy,
+  getEnMultiSubsetSizes,
+  getEnSubsetSizeText,
+  readSlotModes,
+} from './fontFiles';
+import { FONTS_DIR, MULTI_DIR, MULTI_WEIGHTS, TEST_FONT_DIR, WEIGHT_LABELS } from './constants';
+import { nearestWeight } from './fontsXml';
 import { applyBtn } from './dom';
-import type { FontSlot } from './types';
+import type {
+  FontSlot,
+  MultiSlotKey,
+  MultiWeightEntry,
+  SlotKey,
+  SlotMode,
+  WeightLevel,
+} from './types';
 
 export const SLOT_KEYS = ['hans', 'hant', 'en', 'mono', 'emoji'] as const;
-export type SlotKey = (typeof SLOT_KEYS)[number];
+export type { SlotKey };
+
+function createEmptyMultiWeights(): Record<WeightLevel, MultiWeightEntry> {
+  const out = {} as Record<WeightLevel, MultiWeightEntry>;
+  for (const w of MULTI_WEIGHTS) {
+    out[w] = { weight: w, path: null, fileName: '' };
+  }
+  return out;
+}
 
 export const slots: Record<SlotKey, FontSlot> = {
   hans: {
     key: 'hans',
     title: '中文简体',
+    supportsMulti: true,
+    mode: 'single',
     path: null,
     fileName: '',
+    multiWeights: createEmptyMultiWeights(),
   },
   hant: {
     key: 'hant',
     title: '中文繁体',
+    supportsMulti: true,
+    mode: 'single',
     path: null,
     fileName: '',
+    multiWeights: createEmptyMultiWeights(),
   },
   en: {
     key: 'en',
     title: '英文 & 数字',
+    supportsMulti: true,
+    mode: 'single',
     path: null,
     fileName: '',
+    multiWeights: createEmptyMultiWeights(),
   },
   mono: {
     key: 'mono',
     title: '等宽字体',
+    supportsMulti: false,
+    mode: 'single',
     path: null,
     fileName: '',
   },
   emoji: {
     key: 'emoji',
     title: 'Emoji 表情',
+    supportsMulti: false,
+    mode: 'single',
     path: null,
     fileName: '',
   },
@@ -47,7 +81,8 @@ const slotsEl = document.getElementById('slots')!;
 const wghtModeSelect = document.getElementById('wght-mode-select') as any;
 const wghtModeSub = document.getElementById('wght-mode-sub');
 
-let pickingKey: SlotKey = 'hans';
+// 记住上次选择文件的目录, 多字重连续挑选同目录字体时无需重复层层翻找
+let lastPickerDir = '/storage/emulated/0';
 
 // 应用流程进行中: renderSlots 据此禁用/启用应用按钮
 export let applying = false;
@@ -55,119 +90,327 @@ export function setApplying(v: boolean): void {
   applying = v;
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function notifyFontsChanged(): void {
+  document.dispatchEvent(new CustomEvent('fonts-changed'));
+}
+
+function rememberDir(filePath: string): void {
+  const idx = filePath.lastIndexOf('/');
+  if (idx > 0) lastPickerDir = filePath.slice(0, idx);
+}
+
+/** 返回某个多字重槽位已选的升序字重列表 */
+export function getSelectedMultiWeights(slot: FontSlot): WeightLevel[] {
+  if (!slot.multiWeights) return [];
+  return MULTI_WEIGHTS.filter((w) => Boolean(slot.multiWeights?.[w]?.path));
+}
+
+/** 判断槽位在当前激活模式下是否已配置字体 */
+export function isSlotConfigured(slot: FontSlot): boolean {
+  if (slot.mode === 'multi') return getSelectedMultiWeights(slot).length > 0;
+  return Boolean(slot.path);
+}
+
+/** 是否满足应用前提 (中文简体必须在当前模式下至少配好 1 份字体) */
+export function canApply(): boolean {
+  return isSlotConfigured(slots.hans);
+}
+
 function pickFontFor(key: SlotKey): void {
-  pickingKey = key;
-  fontPicker.show('/storage/emulated/0', (path, name) => {
-    const slot = slots[pickingKey];
+  fontPicker.show(lastPickerDir, (path, name) => {
+    rememberDir(path);
+    const slot = slots[key];
     slot.path = path;
     slot.fileName = name;
+    notifyFontsChanged();
     renderSlots();
     void refreshSlotInfo(slot);
   });
+}
+
+function pickMultiFontFor(key: MultiSlotKey, weight: WeightLevel): void {
+  fontPicker.show(lastPickerDir, (path, name) => {
+    rememberDir(path);
+    const slot = slots[key];
+    if (!slot.multiWeights) slot.multiWeights = createEmptyMultiWeights();
+    const entry = slot.multiWeights[weight];
+    entry.path = path;
+    entry.fileName = name;
+    entry.sizeText = undefined;
+    entry.subsetSizeText = undefined;
+    notifyFontsChanged();
+    renderSlots();
+    void refreshMultiWeightInfo(slot, weight);
+  });
+}
+
+function hansFallbackSummary(): string {
+  if (slots.hans.mode === 'multi') {
+    const count = getSelectedMultiWeights(slots.hans).length;
+    return count > 0 ? `中文简体（多字重 ${count} 档）` : '中文简体';
+  }
+  return slots.hans.fileName || '中文简体';
 }
 
 // 未选择时的占位文案: 回退可视化 (WYSIWYG)
 function slotPlaceholder(slot: FontSlot): string {
   if (slot.path) return slot.fileName;
   if (slot.key === 'hans') return '未选择字体文件';
-  if (slots.hans.path) {
+  if (isSlotConfigured(slots.hans)) {
     if (slot.key === 'mono') return '未选择，保持系统等宽字体';
     if (slot.key === 'emoji') return '未选择，保持系统 Emoji';
-    return `默认使用：${slots.hans.fileName}`;
+    return `默认使用：${hansFallbackSummary()}`;
   }
   return '未选择字体文件';
 }
 
-// 根据是否有可变字体决定是否禁用字重覆写 (emoji/mono 不计入)
+// 根据单字体模式是否存在可变字体决定是否启用字重覆写 (多字重槽位 / mono / emoji 不计入)
 export function updateWghtModeDisabled(): void {
-  const hasVar = ['hans', 'hant', 'en'].some((k) => slots[k as 'hans']?.isVariable);
+  const hasVar = (['hans', 'hant', 'en'] as const).some(
+    (k) => slots[k].mode === 'single' && Boolean(slots[k].path) && Boolean(slots[k].isVariable),
+  );
+  const hasAnyMulti = (['hans', 'hant', 'en'] as const).some((k) => slots[k].mode === 'multi');
+
   if (wghtModeSelect) wghtModeSelect.disabled = !hasVar;
   if (wghtModeSub) {
-    wghtModeSub.textContent = hasVar
-      ? '可变字体 wght 范围与实际字重等级不符时, 按所选方式覆写 sans-serif 配置'
-      : '当前未选择可变字体 (中文/繁体/英文), 此功能不可用';
+    if (hasVar) {
+      wghtModeSub.textContent = hasAnyMulti
+        ? '单字体模式下的可变字体 wght 范围与实际字重等级不符时, 覆写对应家族配置 (多字重槽位不受影响)'
+        : '可变字体 wght 范围与实际字重等级不符时, 按所选方式覆写 sans-serif 配置';
+    } else if (hasAnyMulti) {
+      wghtModeSub.textContent = '多字重模式下各档位使用独立字体文件, 字重覆写已自动禁用';
+    } else {
+      wghtModeSub.textContent = '当前未选择可变字体 (中文/繁体/英文), 此功能不可用';
+    }
   }
 }
 
+function renderModeToggle(slot: FontSlot): string {
+  if (!slot.supportsMulti) {
+    return `<md-icon class="slot-arrow">chevron_right</md-icon>`;
+  }
+  const singleActive = slot.mode === 'single' ? 'active' : '';
+  const multiActive = slot.mode === 'multi' ? 'active' : '';
+  return `
+    <div class="slot-mode-toggle" role="group" aria-label="${slot.title}模式切换">
+      <button type="button" class="slot-mode-btn ${singleActive}" data-key="${slot.key}" data-mode="single">可变字体</button>
+      <button type="button" class="slot-mode-btn ${multiActive}" data-key="${slot.key}" data-mode="multi">多字重</button>
+    </div>
+  `;
+}
+
+function renderSingleBody(slot: FontSlot, required: boolean): string {
+  const nameText = required ? '未选择字体，此项为必选项' : slotPlaceholder(slot);
+  const ext = slot.path ? (slot.path.split('.').pop() ?? '').toUpperCase() : '';
+  const sizeText = slot.subsetSizeText
+    ? `${slot.sizeText || '…'} → ${slot.subsetSizeText}`
+    : slot.sizeText || '…';
+  const subsetBadge = slot.subsetSizeText
+    ? `<span class="slot-meta-badge slot-meta-badge--subset" title="英文字体自带中文字形, 安装时已裁切为纯拉丁子集; 装入系统的是这个子集">已子集化</span>`
+    : '';
+  return `
+    <div class="slot-file">
+      ${
+        slot.path
+          ? `<md-icon-button class="slot-clear" data-key="${slot.key}" aria-label="取消选择">
+               <md-icon>close</md-icon>
+             </md-icon-button>`
+          : ''
+      }
+      <div class="slot-file-text">
+        <div class="slot-name ${!slot.path ? 'placeholder' : ''} ${required ? 'required' : ''}">${escapeHtml(nameText)}</div>
+        ${
+          slot.path
+            ? `<div class="slot-meta"><span class="slot-meta-badge">${escapeHtml(sizeText)}</span>${ext ? `<span class="slot-meta-badge">${escapeHtml(ext)}</span>` : ''}${subsetBadge}${slot.isVariable ? `<span class="slot-meta-badge slot-meta-badge--variable">可变字体${slot.wghtRange ? ` ${escapeHtml(slot.wghtRange)}` : ''}</span>` : ''}</div>`
+            : ''
+        }
+      </div>
+      ${slot.supportsMulti ? `<md-icon class="slot-arrow slot-arrow--inline">chevron_right</md-icon>` : ''}
+    </div>
+  `;
+}
+
+function renderMultiBody(slot: FontSlot, required: boolean): string {
+  const selected = getSelectedMultiWeights(slot);
+  let bannerText = '';
+  let bannerCls = 'slot-multi-summary';
+  if (selected.length === 0) {
+    if (slot.key === 'hans') {
+      bannerText = required
+        ? '请至少选择一个字重的字体文件（此项为必选项）'
+        : '请点击下方档位选择字体，未选档位将自动匹配最接近字重';
+      if (required) bannerCls += ' required';
+    } else if (isSlotConfigured(slots.hans)) {
+      bannerText = `未选任何字重，默认回退使用：${hansFallbackSummary()}`;
+    } else {
+      bannerText = '未选任何字重（可选），点击下方档位即可配置';
+    }
+  } else {
+    bannerText = `已选 ${selected.length}/9 档 · 缺失档位自动就近匹配`;
+  }
+
+  const rows = MULTI_WEIGHTS.map((w) => {
+    const entry = slot.multiWeights?.[w] ?? { weight: w, path: null, fileName: '' };
+    const label = WEIGHT_LABELS[w] ?? '';
+    const hasFile = Boolean(entry.path);
+    let text = '';
+    if (hasFile) {
+      text = entry.fileName;
+    } else if (selected.length > 0) {
+      text = `未选（使用 ${nearestWeight(selected, w)}）`;
+    } else if (slot.key !== 'hans' && isSlotConfigured(slots.hans)) {
+      text = '回退中文简体';
+    } else {
+      text = '点击选择字体';
+    }
+
+    const ext = entry.path ? (entry.path.split('.').pop() ?? '').toUpperCase() : '';
+    const sizeText = entry.subsetSizeText
+      ? `${entry.sizeText || '…'} → ${entry.subsetSizeText}`
+      : entry.sizeText || '…';
+    const subsetBadge = entry.subsetSizeText
+      ? `<span class="slot-meta-badge slot-meta-badge--subset" title="英文字体自带中文字形, 安装时已裁切为纯拉丁子集">已子集化</span>`
+      : '';
+
+    return `
+      <div class="slot-weight-row ${hasFile ? 'selected' : ''}" data-key="${slot.key}" data-weight="${w}">
+        <div class="slot-weight-tag">
+          <span class="slot-weight-num">${w}</span>
+          <span class="slot-weight-label">${label}</span>
+        </div>
+        <div class="slot-weight-info">
+          <div class="slot-weight-name ${hasFile ? '' : 'placeholder'}">${escapeHtml(text)}</div>
+          ${
+            hasFile
+              ? `<div class="slot-meta"><span class="slot-meta-badge">${escapeHtml(sizeText)}</span>${ext ? `<span class="slot-meta-badge">${escapeHtml(ext)}</span>` : ''}${subsetBadge}</div>`
+              : ''
+          }
+        </div>
+        ${
+          hasFile
+            ? `<md-icon-button class="slot-weight-clear" data-key="${slot.key}" data-weight="${w}" aria-label="清除 ${w} 字重">
+                 <md-icon>close</md-icon>
+               </md-icon-button>`
+            : `<md-icon class="slot-weight-arrow">chevron_right</md-icon>`
+        }
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="${bannerCls}">${escapeHtml(bannerText)}</div>
+    <div class="slot-weight-list">${rows}</div>
+  `;
+}
+
 export function renderSlots() {
+  const anyOtherConfigured = Object.values(slots).some(
+    (s) => s.key !== 'hans' && isSlotConfigured(s),
+  );
   slotsEl.innerHTML = Object.values(slots)
     .map((slot) => {
-      // 选了其他槽位但未选简体时, 简体卡片提示"必选"
-      const required =
-        slot.key === 'hans' &&
-        !slot.path &&
-        Object.values(slots).some((s) => s.key !== 'hans' && s.path);
-      const nameText = required ? '未选择字体，此项为必选项' : slotPlaceholder(slot);
-      // 扩展名大写 (TTF/OTF...), 从源文件路径动态提取, 不硬编码
-      const ext = slot.path ? (slot.path.split('.').pop() ?? '').toUpperCase() : '';
-      // 英文字体被裁成拉丁子集后, 卡片上同时给出「原大小 → 子集大小」与徽标,
-      // 否则用户看到原字体大小, 会以为裁切没生效 (issue #14)
-      const sizeText = slot.subsetSizeText
-        ? `${slot.sizeText || '…'} → ${slot.subsetSizeText}`
-        : slot.sizeText || '…';
-      const subsetBadge = slot.subsetSizeText
-        ? `<span class="slot-meta-badge slot-meta-badge--subset" title="英文字体自带中文字形, 安装时已裁切为纯拉丁子集; 装入系统的是这个子集">已子集化</span>`
-        : '';
+      const configured = isSlotConfigured(slot);
+      const required = slot.key === 'hans' && !configured && anyOtherConfigured;
+      const body =
+        slot.mode === 'multi' && slot.supportsMulti
+          ? renderMultiBody(slot, required)
+          : renderSingleBody(slot, required);
+
       return `
-    <md-filled-card class="slot-card ${slot.key === 'hans' ? 'slot-hans' : ''} ${slot.path ? 'selected' : ''}" data-key="${slot.key}">
+    <md-filled-card class="slot-card ${slot.key === 'hans' ? 'slot-hans' : ''} ${slot.mode === 'multi' ? 'is-multi' : ''} ${configured ? 'selected' : ''}" data-key="${slot.key}" data-mode="${slot.mode}">
       <div class="slot-header">
         <div class="slot-title-group">
           <span class="slot-title">${slot.title}</span>
         </div>
-        <md-icon class="slot-arrow">chevron_right</md-icon>
+        ${renderModeToggle(slot)}
       </div>
-
-      <div class="slot-file">
-        ${
-          slot.path
-            ? `<md-icon-button class="slot-clear" data-key="${slot.key}" aria-label="取消选择">
-               <md-icon>close</md-icon>
-             </md-icon-button>`
-            : ''
-        }
-        <div class="slot-file-text">
-          <div class="slot-name ${!slot.path ? 'placeholder' : ''} ${required ? 'required' : ''}">${nameText}</div>
-          ${
-            slot.path
-              ? `<div class="slot-meta"><span class="slot-meta-badge">${sizeText}</span>${ext ? `<span class="slot-meta-badge">${ext}</span>` : ''}${subsetBadge}${slot.isVariable ? `<span class="slot-meta-badge slot-meta-badge--variable">可变字体${slot.wghtRange ? ` ${slot.wghtRange}` : ''}</span>` : ''}</div>`
-              : ''
-          }
-        </div>
-      </div>
+      ${body}
     </md-filled-card>
   `;
     })
     .join('');
 
-  // 绑定事件: 整卡点击选择字体 (回调按点击的槽位处理)
+  // 绑定事件: 模式切换按钮 (可变字体 / 多字重)
+  slotsEl.querySelectorAll<HTMLButtonElement>('.slot-mode-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const key = btn.dataset.key as MultiSlotKey;
+      const mode = btn.dataset.mode as SlotMode;
+      const slot = slots[key];
+      if (!slot || slot.mode === mode) return;
+      slot.mode = mode;
+      notifyFontsChanged();
+      renderSlots();
+    });
+  });
+
+  // 绑定事件: 单字体整卡点击选择
   slotsEl.querySelectorAll<HTMLElement>('.slot-card').forEach((card) => {
     card.addEventListener('click', () => {
+      if (card.dataset.mode === 'multi') return;
       pickFontFor(card.dataset.key as SlotKey);
     });
   });
+
+  // 绑定事件: 单字体清除
   slotsEl.querySelectorAll<HTMLElement>('.slot-clear').forEach((btn) => {
     btn.addEventListener('click', (e) => {
-      e.stopPropagation(); // 阻止冒泡触发卡片选择
+      e.stopPropagation();
       const slot = slots[btn.dataset.key as SlotKey];
       slot.path = null;
       slot.fileName = '';
-      // 解析结果一并清掉: 否则字重映射的轴范围 (取各槽位最小跨度) 与可变字体标记
-      // 会停留在被删掉的字体上 —— 删掉 200-900 的字体后仍只能选 200-900
       slot.sizeText = undefined;
       slot.isVariable = false;
       slot.wghtRange = undefined;
       slot.subsetSizeText = undefined;
+      void exec(`rm -f ${shellQuote(`${TEST_FONT_DIR}/${slot.key}.ttf`)}`);
+      notifyFontsChanged();
+      renderSlots();
+    });
+  });
+
+  // 绑定事件: 多字重行点击选择
+  slotsEl.querySelectorAll<HTMLElement>('.slot-weight-row').forEach((row) => {
+    row.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const key = row.dataset.key as MultiSlotKey;
+      const weight = Number(row.dataset.weight) as WeightLevel;
+      pickMultiFontFor(key, weight);
+    });
+  });
+
+  // 绑定事件: 多字重单档清除
+  slotsEl.querySelectorAll<HTMLElement>('.slot-weight-clear').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const key = btn.dataset.key as MultiSlotKey;
+      const weight = Number(btn.dataset.weight) as WeightLevel;
+      const entry = slots[key].multiWeights?.[weight];
+      if (!entry) return;
+      entry.path = null;
+      entry.fileName = '';
+      entry.sizeText = undefined;
+      entry.subsetSizeText = undefined;
+      void exec(`rm -f ${shellQuote(`${TEST_FONT_DIR}/multi-${key}-${weight}.ttf`)}`);
+      notifyFontsChanged();
       renderSlots();
     });
   });
 
   if (applyBtn) {
-    // 未选择简体字体时直接隐藏按钮 (不做半透明禁用); 应用过程中禁用
-    applyBtn.style.display = !slots.hans.path ? 'none' : '';
+    const onConfig = document.getElementById('config-view')?.classList.contains('active') ?? false;
+    applyBtn.style.display = onConfig && canApply() ? '' : 'none';
     applyBtn.disabled = applying;
   }
   updateWghtModeDisabled();
-  // 通知其他模块 (如字重映射预览) 槽位已变化
   document.dispatchEvent(new CustomEvent('slots-rendered'));
 }
 
@@ -176,11 +419,12 @@ export async function copyFont(src: string, dest: string) {
   if (errno !== 0) throw new Error(`复制失败: ${stderr}`);
 }
 
-// 选择用于覆写的 wght 范围: 从 hans/hant/en 收集 (emoji/mono 除外), 取跨度最小者; 无可变返回 null
+// 选择用于覆写的 wght 范围: 仅从当前处于单字体模式的 hans/hant/en 收集, 取跨度最小者; 无可变返回 null
 export function pickWghtRange(): { min: number; max: number } | null {
   let best: { min: number; max: number } | null = null;
   let bestSpan = Infinity;
   for (const key of ['hans', 'hant', 'en'] as const) {
+    if (slots[key].mode !== 'single' || !slots[key].path) continue;
     const r = slots[key]?.wghtRange;
     if (!r) continue;
     const m = r.match(/^(\d+)-(\d+)$/);
@@ -196,17 +440,15 @@ export function pickWghtRange(): { min: number; max: number } | null {
   return best;
 }
 
-// 选择新字体后: 复制到 fonts-test 供解析, 更新卡片显示的名称/大小
+// 选择单字体后: 复制到 fonts-test 供解析, 更新卡片显示的名称/大小
 async function refreshSlotInfo(slot: FontSlot) {
   if (!slot.path) return;
-  // 换了英文字体: 旧的子集标记描述的是「上次应用」的状态, 先撤下, 应用后再刷新
   if (slot.key === 'en') slot.subsetSizeText = undefined;
   try {
     await exec(`cp -f ${shellQuote(slot.path)} ${shellQuote(`${TEST_FONT_DIR}/${slot.key}.ttf`)}`);
     const info = await readFontInfo(`${slot.key}.ttf`);
     if (info.name) slot.fileName = info.name;
     if (info.sizeText) slot.sizeText = info.sizeText;
-    // 无条件同步: 防止换字体后旧的可变标记残留
     slot.isVariable = Boolean(info.isVariable);
     slot.wghtRange = info.wghtRange;
     renderSlots();
@@ -215,26 +457,67 @@ async function refreshSlotInfo(slot: FontSlot) {
   }
 }
 
-// 刷新英文槽位的子集信息 (打开 WebUI 时, 以及每次应用后)。不负责重绘。
-export async function refreshEnSubset(): Promise<void> {
-  slots.en.subsetSizeText = (await getEnSubsetSizeText()) ?? undefined;
+// 选择多字重后: 复制到 fonts-test 供解析与测试预览, 更新该档位名称/大小
+async function refreshMultiWeightInfo(slot: FontSlot, weight: WeightLevel) {
+  const entry = slot.multiWeights?.[weight];
+  if (!entry?.path) return;
+  if (slot.key === 'en') entry.subsetSizeText = undefined;
+  const testFile = `multi-${slot.key}-${weight}.ttf`;
+  try {
+    await exec(
+      `mkdir -p ${shellQuote(TEST_FONT_DIR)} && cp -f ${shellQuote(entry.path)} ${shellQuote(`${TEST_FONT_DIR}/${testFile}`)}`,
+    );
+    const info = await readFontInfo(testFile);
+    if (info.name) entry.fileName = info.name;
+    if (info.sizeText) entry.sizeText = info.sizeText;
+    renderSlots();
+  } catch {
+    // 忽略解析失败
+  }
 }
 
-// 打开 WebUI 时: 复制 FONT/ 到 fonts-test, 读取已有字体的名称/大小填充卡片
+// 刷新英文槽位 (单字体及多字重各档) 的子集信息, 不负责重绘
+export async function refreshEnSubset(): Promise<void> {
+  slots.en.subsetSizeText = (await getEnSubsetSizeText()) ?? undefined;
+  const enWeights = getSelectedMultiWeights(slots.en);
+  const subMap = await getEnMultiSubsetSizes(enWeights);
+  for (const w of MULTI_WEIGHTS) {
+    const entry = slots.en.multiWeights?.[w];
+    if (entry) entry.subsetSizeText = subMap[w];
+  }
+}
+
+// 打开 WebUI 时: 复制 FONTS/ 到 fonts-test, 读取已有字体与模式配置填充卡片
 async function loadExistingFonts() {
-  const available = await ensureFontsCopy();
+  const [available, modes] = await Promise.all([ensureFontsCopy(), readSlotModes()]);
   for (const key of SLOT_KEYS) {
-    const file = `${key}.ttf`;
-    if (!available.includes(file)) continue;
     const slot = slots[key];
-    const info = await readFontInfo(file);
-    slot.path = `${FONTS_DIR}/${file}`;
-    slot.fileName = info.name ?? file;
-    if (info.sizeText) slot.sizeText = info.sizeText;
-    slot.isVariable = Boolean(info.isVariable);
-    slot.wghtRange = info.wghtRange;
+    if (key === 'hans' || key === 'hant' || key === 'en') {
+      slot.mode = modes[key];
+    }
+    const file = `${key}.ttf`;
+    if (available.includes(file)) {
+      const info = await readFontInfo(file);
+      slot.path = `${FONTS_DIR}/${file}`;
+      slot.fileName = info.name ?? file;
+      if (info.sizeText) slot.sizeText = info.sizeText;
+      slot.isVariable = Boolean(info.isVariable);
+      slot.wghtRange = info.wghtRange;
+    }
+    if (slot.supportsMulti && slot.multiWeights) {
+      for (const w of MULTI_WEIGHTS) {
+        const mf = `multi-${key}-${w}.ttf`;
+        if (!available.includes(mf)) continue;
+        const info = await readFontInfo(mf);
+        const entry = slot.multiWeights[w];
+        entry.path = `${MULTI_DIR}/${key}/${w}.ttf`;
+        entry.fileName = info.name ?? `${w}.ttf`;
+        if (info.sizeText) entry.sizeText = info.sizeText;
+      }
+    }
   }
   await refreshEnSubset();
+  notifyFontsChanged();
   renderSlots();
 }
 

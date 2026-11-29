@@ -125,13 +125,17 @@ md-filled-card.slot-card {
   --md-filled-card-container-color: var(--md-sys-color-surface-container-low);
   --md-filled-card-container-shape: var(--md-shape-corner-large);
 
+  // 整卡可点击选择 (多字重卡片由内部各字重行触发)
+  cursor: pointer;
+
+  &.is-multi {
+    cursor: default;
+  }
+
   // 已选择状态: tonal 高亮 (primary-container), M3 标准选中反馈
   &.selected {
     --md-filled-card-container-color: var(--md-sys-color-primary-container);
   }
-
-  // 整卡可点击选择
-  cursor: pointer;
 
   .slot-header {
     display: flex;
@@ -154,6 +158,37 @@ md-filled-card.slot-card {
       color: var(--md-sys-color-on-surface);
     }
 
+    // 可变字体 / 多字重 分段切换胶囊
+    .slot-mode-toggle {
+      display: inline-flex;
+      align-items: center;
+      flex-shrink: 0;
+      padding: 2px;
+      border-radius: var(--md-shape-corner-full);
+      background-color: var(--md-sys-color-surface-container-highest);
+      gap: 2px;
+
+      .slot-mode-btn {
+        border: none;
+        background: transparent;
+        padding: 4px 10px;
+        border-radius: var(--md-shape-corner-full);
+        font-family: inherit;
+        font-size: var(--md-sys-typescale-label-small-size);
+        font-weight: 500;
+        color: var(--md-sys-color-on-surface-variant);
+        cursor: pointer;
+        transition:
+          background-color var(--md-duration-standard) var(--md-easing-standard),
+          color var(--md-duration-standard) var(--md-easing-standard);
+
+        &.active {
+          background-color: var(--md-sys-color-primary);
+          color: var(--md-sys-color-on-primary);
+        }
+      }
+    }
+
     // 右侧导航箭头
     .slot-arrow {
       flex-shrink: 0;
@@ -168,6 +203,12 @@ md-filled-card.slot-card {
     align-items: center;
     gap: 4px;
     min-width: 0;
+
+    .slot-arrow--inline {
+      flex-shrink: 0;
+      color: var(--md-sys-color-on-surface-variant);
+      font-size: 22px;
+    }
 
     // 清除按钮位于字体名称左侧
     .slot-clear {
@@ -228,6 +269,123 @@ md-filled-card.slot-card {
             background-color: var(--md-sys-color-tertiary);
             color: var(--md-sys-color-on-tertiary);
           }
+        }
+      }
+    }
+  }
+
+  // 多字重提示与 9 档列表
+  .slot-multi-summary {
+    font-size: var(--md-sys-typescale-body-small-size);
+    color: var(--md-sys-color-on-surface-variant);
+    margin-bottom: 10px;
+
+    &.required {
+      font-weight: 600;
+      color: var(--md-sys-color-tertiary);
+    }
+  }
+
+  .slot-weight-list {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--md-sys-color-outline-variant);
+
+    .slot-weight-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 4px;
+      min-height: 44px;
+      cursor: pointer;
+      border-bottom: 1px solid
+        color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
+
+      &:last-child {
+        border-bottom: none;
+        padding-bottom: 2px;
+      }
+
+      &:active {
+        opacity: 0.72;
+      }
+
+      .slot-weight-tag {
+        display: flex;
+        flex-direction: column;
+        width: 44px;
+        flex-shrink: 0;
+
+        .slot-weight-num {
+          font-size: var(--md-sys-typescale-label-large-size);
+          font-weight: 600;
+          font-variant-numeric: tabular-nums;
+          color: var(--md-sys-color-primary);
+          line-height: 1.1;
+        }
+
+        .slot-weight-label {
+          font-size: 11px;
+          color: var(--md-sys-color-on-surface-variant);
+          line-height: 1.2;
+        }
+      }
+
+      .slot-weight-info {
+        flex: 1;
+        min-width: 0;
+
+        .slot-weight-name {
+          font-size: var(--md-sys-typescale-body-medium-size);
+          font-weight: 500;
+          color: var(--md-sys-color-on-surface);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+
+          &.placeholder {
+            font-weight: 400;
+            color: var(--md-sys-color-on-surface-variant);
+            opacity: 0.75;
+          }
+        }
+
+        .slot-meta {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 4px;
+          margin-top: 2px;
+
+          .slot-meta-badge {
+            display: inline-block;
+            padding: 1px 8px;
+            border-radius: var(--md-shape-corner-full);
+            background-color: var(--md-sys-color-surface-container-highest);
+            font-size: 11px;
+            color: var(--md-sys-color-on-surface-variant);
+
+            &.slot-meta-badge--subset {
+              background-color: var(--md-sys-color-tertiary);
+              color: var(--md-sys-color-on-tertiary);
+            }
+          }
+        }
+      }
+
+      .slot-weight-arrow {
+        flex-shrink: 0;
+        font-size: 20px;
+        color: var(--md-sys-color-on-surface-variant);
+      }
+
+      .slot-weight-clear {
+        flex-shrink: 0;
+        width: 32px;
+        height: 32px;
+        --md-icon-button-state-layer-size: 32px;
+
+        md-icon {
+          font-size: 18px;
         }
       }
     }

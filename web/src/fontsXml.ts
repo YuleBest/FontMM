@@ -9,3 +9,25 @@ export function averagedAxis(min: number, max: number, w: number): number {
   if (w < 400) return Math.floor(min + ((400 - min) * (w - 100)) / 300);
   return Math.floor(400 + ((max - 400) * (w - 400)) / 500);
 }
+
+/**
+ * 从已选字重列表中挑选最接近 target 的档位 (与 Go 引擎 NearestWeight 保持一致)。
+ * 距离相等时: target >= 400 偏向更重档位, target < 400 偏向更轻档位。
+ */
+export function nearestWeight(available: number[], target: number): number {
+  if (available.length === 0) return 400;
+  let best = available[0];
+  let bestDist = Math.abs(best - target);
+  for (let i = 1; i < available.length; i++) {
+    const w = available[i];
+    const d = Math.abs(w - target);
+    if (
+      d < bestDist ||
+      (d === bestDist && ((target >= 400 && w > best) || (target < 400 && w < best)))
+    ) {
+      best = w;
+      bestDist = d;
+    }
+  }
+  return best;
+}
