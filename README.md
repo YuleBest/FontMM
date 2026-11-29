@@ -14,6 +14,21 @@
 
 ## 特性
 
+<div align="center">
+  <table>
+    <tr>
+      <td align="center"><img src="./docs/assets/webui_主页.webp" alt="WebUI 主页" width="230" /></td>
+      <td align="center"><img src="./docs/assets/webui_配置.webp" alt="WebUI 字体配置（多字重）" width="230" /></td>
+      <td align="center"><img src="./docs/assets/webui_字体测试.webp" alt="WebUI 字体测试" width="230" /></td>
+    </tr>
+    <tr>
+      <td align="center">主页</td>
+      <td align="center">字体配置（多字重）</td>
+      <td align="center">字体测试</td>
+    </tr>
+  </table>
+</div>
+
 - Material 风格的管理界面，在支持 WebUI 的 Root 管理器中直接打开
 - 多槽位字体分别选择，满足你的个性化需求
 - 支持按槽位独立切换可变字体 / 多字重模式
@@ -55,7 +70,10 @@
 补充说明：
 
 - **Zygisk 只能启用一个**：Magisk 内置 Zygisk 与独立提供者不可同时启用。使用 ReZygisk 等独立实现时，请关闭 Magisk 内置 Zygisk。
-- **Zygisk Next 用户**：需在其 WebUI 中把「排除列表策略」改为**仅还原挂载**。
+- **Zygisk Next 用户**：需在其 WebUI 中把「排除列表策略」改为**仅还原挂载**。 
+
+  <img src="./docs/assets/zygisk-next_仅还原挂载演示.webp" alt="Zygisk Next 排除列表策略设为仅还原挂载" width="460" />
+
 - **管理器配置**：本模块已内置字体预加载，可以不必关闭「默认卸载模块」以及「卸载模块（内核级）」，**但仍建议关闭**——关闭后模块才能尽可能全场景覆盖。若选择不关闭，可用 App Profile 单独为某个应用关闭「卸载模块」并重启该应用。
 
 > **不再需要 Fontloader**：**本模块已内置同款能力**。若你此前装过 Fontloader，刷入时会自动为其添加 `disable` 文件停用（不影响其数据，删除该文件即可恢复）。
