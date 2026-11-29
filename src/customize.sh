@@ -55,7 +55,7 @@ DETECT_UPDATE_MODE() {
     fi
 }
 
-# 更新模式: 以旧包为主继承字体
+# 更新模式: 以旧包为主继承字体与配置
 IMPORT_OLD_FONTS() {
     [ "$UPDATE_MODE" -eq 1 ] || return 0
 
@@ -67,17 +67,24 @@ IMPORT_OLD_FONTS() {
 
     mkdir -p "$MOD_WORK_PATH"
     local f=""
-    for f in hans.ttf hant.ttf en.ttf mono.ttf emoji.ttf; do
+    for f in hans.ttf hant.ttf en.ttf mono.ttf emoji.ttf slot-modes.txt wght-mode.txt wght-map.txt; do
         if [ -f "$old_fonts/$f" ]; then
             if cp -f "$old_fonts/$f" "$MOD_WORK_PATH/$f"; then
-                log_succ "已从旧模块继承字体: $f"
+                log_succ "已从旧模块继承: $f"
             else
-                log_err "继承字体 $f 失败"
+                log_err "继承 $f 失败"
             fi
-        else
-            log "旧包没有 $f, 使用新包字体"
         fi
     done
+
+    if [ -d "$old_fonts/multi" ]; then
+        if cp -af "$old_fonts/multi" "$MOD_WORK_PATH/"; then
+            rm -f "$MOD_WORK_PATH/multi/en"/.subset-*.ttf 2>/dev/null
+            log_succ "已从旧模块继承多字重字体目录"
+        else
+            log_err "继承多字重目录失败"
+        fi
+    fi
 }
 
 # ---------- 系统检查 ----------
@@ -350,6 +357,12 @@ MAIN() {
 
     # 同步派生字体配置 (设备 XML 扫描 + fontmm-wght -sync)
     SYNC_FONT_XMLS
+
+    # 备份纯净的 fonts.xml, 供 apply.sh 在单字体 <-> 多字重间往返切换
+    if [ -f "$MODPATH/system/etc/fonts.xml" ]; then
+        mkdir -p "$MODPATH/backup"
+        cp -f "$MODPATH/system/etc/fonts.xml" "$MODPATH/backup/fonts.xml"
+    fi
 
     # 校验内置的 Zygisk 字体预加载模块存在 (缺失则 DenyList 应用可能字体异常)
     if [ ! -f "$MODPATH/zygisk/arm64-v8a.so" ]; then
