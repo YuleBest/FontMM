@@ -273,3 +273,109 @@ func TestApplyToDirSyncMode0(t *testing.T) {
 		}
 	}
 }
+
+func TestNearestWeight(t *testing.T) {
+	avail := []int{300, 400, 500, 700}
+	cases := map[int]int{
+		100:  300,
+		200:  300,
+		300:  300,
+		400:  400,
+		500:  500,
+		600:  700, // 与 500/700 等距, >=400 偏向更重
+		700:  700,
+		800:  700,
+		900:  700,
+		1000: 700,
+	}
+	for target, want := range cases {
+		if got := NearestWeight(avail, target); got != want {
+			t.Errorf("NearestWeight(%v, %d) = %d, want %d", avail, target, got, want)
+		}
+	}
+	// 无 400 时, 300/500 等距下 400 取 500, 200/400 等距下 300 取 200
+	if got := NearestWeight([]int{300, 500}, 400); got != 500 {
+		t.Errorf("NearestWeight([300,500], 400) = %d, want 500", got)
+	}
+	if got := NearestWeight([]int{200, 400}, 300); got != 200 {
+		t.Errorf("NearestWeight([200,400], 300) = %d, want 200", got)
+	}
+}
+
+// 混合模式 + 缺失字重回退 + 繁体/英文回退简体 + 切回单字体还原 backup
+func TestApplyToDirMultiAndMixedRoundtrip(t *testing.T) {
+	dir := t.TempDir()
+	mkfile := func(rel, content string) {
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pristine := "<?xml version=\"1.0\"?>\n<familyset version=\"23\">\n" +
+		"    <family name=\"sans-serif\">\n" +
+		"        <font weight=\"100\" style=\"normal\">SysFont-Regular.ttf\n            <axis tag=\"wght\" stylevalue=\"100\" />\n        </font>\n" +
+		"        <font weight=\"400\" style=\"normal\">SysFont-Regular.ttf\n            <axis tag=\"wght\" stylevalue=\"400\" />\n        </font>\n" +
+		"        <font weight=\"700\" style=\"normal\">SysFont-Regular.ttf\n            <axis tag=\"wght\" stylevalue=\"700\" />\n        </font>\n" +
+		"    </family>\n" +
+		"    <family name=\"sys-sans-en\">\n" +
+		"        <font weight=\"100\" style=\"normal\" postScriptName=\"OPlusSansEn\">SysSans-En-Regular.ttf\n            <axis tag=\"wght\" stylevalue=\"100\"/>\n        </font>\n" +
+		"        <font weight=\"1000\" style=\"normal\" postScriptName=\"OPlusSansEn\">SysSans-En-Regular.ttf\n            <axis tag=\"wght\" stylevalue=\"1000\"/>\n        </font>\n" +
+		"    </family>\n" +
+		"    <family lang=\"zh-Hans\">\n" +
+		"        <font weight=\"100\" style=\"normal\" postScriptName=\"OPPO_Sans_4.0_SC\">SysSans-Hans-Regular.ttf\n            <axis tag=\"wght\" stylevalue=\"100\"/>\n        </font>\n" +
+		"        <font weight=\"400\" style=\"normal\" postScriptName=\"OPPO_Sans_4.0_SC\">SysSans-Hans-Regular.ttf\n            <axis tag=\"wght\" stylevalue=\"400\"/>\n        </font>\n" +
+		"        <font weight=\"400\" style=\"normal\" fallbackFor=\"serif\" postScriptName=\"OPPO_Sans_4.0_SC\">SysSans-Hans-Regular.ttf</font>\n" +
+		"        <font weight=\"700\" style=\"normal\" postScriptName=\"OPPO_Sans_4.0_SC\">SysSans-Hans-Regular.ttf\n            <axis tag=\"wght\" stylevalue=\"700\"/>\n        </font>\n" +
+		"        <font weight=\"1000\" style=\"normal\" postScriptName=\"OPPO_Sans_4.0_SC\">SysSans-Hans-Regular.ttf\n            <axis tag=\"wght\" stylevalue=\"1000\"/>\n        </font>\n" +
+		"    </family>\n" +
+		"    <family lang=\"zh-Hant,zh-Bopo\">\n" +
+		"        <font weight=\"400\" style=\"normal\" postScriptName=\"OPPO_Sans_4.0_TC\">SysSans-Hant-Regular.ttf\n            <axis tag=\"wght\" stylevalue=\"400\"/>\n        </font>\n" +
+		"        <font weight=\"700\" style=\"normal\" postScriptName=\"OPPO_Sans_4.0_TC\">SysSans-Hant-Regular.ttf\n            <axis tag=\"wght\" stylevalue=\"700\"/>\n        </font>\n" +
+		"    </family>\n" +
+		"</familyset>\n"
+
+	mkfile(SourceXMLRel, pristine)
+	mkfile(BackupXMLRel, pristine)
+
+	// 场景 1: 简体多字重 (400, 700), 繁体未设回退简体多字重, 英文单字体可变覆写 (mode=2, 200-700)
+	mkfile("FONTS/slot-modes.txt", "hans=multi\nhant=single\nen=single\n")
+	mkfile("FONTS/multi/hans/400.ttf", "r")
+	mkfile("FONTS/multi/hans/700.ttf", "b")
+	mkfile("FONTS/en.ttf", "en")
+
+	if _, err := ApplyToDir(dir, 2, 200, 700, nil, true); err != nil {
+		t.Fatalf("ApplyToDir mixed: %v", err)
+	}
+	gotBytes, err := os.ReadFile(filepath.Join(dir, SourceXMLRel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(gotBytes)
+	// sans-serif 仍应走可变覆写 (200 -> 266)
+	if !strings.Contains(got, `<axis tag="wght" stylevalue="266" />`) {
+		t.Errorf("英文单字体可变覆写未生效:\n%s", got)
+	}
+	// zh-Hans 应使用静态多字重映射: 400 -> SysSans-Hans-Regular.ttf, 700/1000 -> FontMM-Hans-700.ttf, 不含 wght 轴
+	if !strings.Contains(got, `>SysSans-Hans-Regular.ttf</font>`) || !strings.Contains(got, `>FontMM-Hans-700.ttf</font>`) {
+		t.Errorf("简体多字重条目缺失:\n%s", got)
+	}
+	// 繁体未设置 hant.ttf, 应回退指向 hans 的多字重文件
+	if strings.Contains(got, `SysSans-Hant-Regular.ttf`) {
+		t.Errorf("繁体未设置时应回退简体多字重文件:\n%s", got)
+	}
+	// 场景 2: 全部切回单字体且 wght mode=0, 应从 backup/fonts.xml 完整还原
+	mkfile("FONTS/slot-modes.txt", "hans=single\nhant=single\nen=single\n")
+	if _, err := ApplyToDir(dir, 0, 100, 900, nil, true); err != nil {
+		t.Fatalf("ApplyToDir reset: %v", err)
+	}
+	restored, err := os.ReadFile(filepath.Join(dir, SourceXMLRel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(restored) != pristine {
+		t.Errorf("切回 single mode=0 后未能完整还原纯净 XML:\n%s", string(restored))
+	}
+}
