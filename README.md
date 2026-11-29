@@ -1,3 +1,7 @@
+<div align="center">
+  <img src="./assets/logo.png" alt="FontMM" width="160" />
+</div>
+
 <h1 align="center">FontMM</h1>
 
 <div align="center">
