@@ -96,8 +96,8 @@ pnpm shfmt:fix    # 格式化 src/ 下 shell 脚本
 ```
 
 `pnpm check` 除了跑 lint 与类型检查，还会做几项结构一致性校验：`module.prop` 字段完整性、
-`fonts.xml` 标签配对、`apply.sh` 的占位字体映射与 `empty-font.mjs` 清单是否一一对应、
-Zygisk 预热字体清单与 `apply.sh` 是否一致、派生配置是否被误提交等。
+`fonts.xml` 标签配对、`apply.sh` 的基础占位映射与 `empty-font.mjs` 清单是否一一对应、
+Zygisk 预热字体清单（含多字重 `FontMM-*` 扩展文件）与 `apply.sh` 是否一致、派生配置是否被误提交等。
 
 ## 预压缩缓存
 
@@ -254,8 +254,16 @@ python3 dev/check-unicode-coverage.py "Archaic" "Seal"       # 只测指定区�
 > 避免中文完全覆盖西文（issue #6）。
 >
 > 英文槽位在安装前会经 `fontmm-subset` 检测，含 CJK 字形时自动裁成拉丁子集
-> （issue #10，见上节）。子集文件为 `FONTS/.en-subset.ttf`，属中转产物，
-> 不是用户槽位，不被 WebUI 读取。
+> （issue #10，见上节）。单字体子集为 `FONTS/.en-subset.ttf`，多字重模式为
+> `FONTS/multi/en/.subset-<w>.ttf`，均属中转产物，不是用户槽位。
+
+#### 多字重模式映射
+
+`hans` / `hant` / `en` 支持通过 `FONTS/slot-modes.txt` 独立切换 `single` / `multi`，多字重源文件存放于 `FONTS/multi/<slot>/<100..900>.ttf`：
+
+- **文件复用与扩展名**：`400` 档位（或无 `400` 时最接近 `400` 的档位）直接填充原有占位文件（如 `SysSans-Hans-Regular.ttf`），其余已选档位安装至 `system/fonts/FontMM-{Hans,Hant,En}-{100,200,300,500,600,700,800,900}.ttf`（已列入 Zygisk `kFontFiles[]`，按需预热），未选档位自动清理。
+- **XML 静态映射与就近匹配**：`fontmm-wght` 读取 `FONTS/slot-modes.txt` 与 `FONTS/multi/`，为处于 `multi` 模式的家族生成不含 `<axis tag="wght"/>` 的静态 `<font>` 列表，缺失档位按 `NearestWeight` 指向最接近的已选字重；`hant` / `en` 未配置而回退 `hans` 多字重时，XML 直接指向 `hans` 的系统文件，不重复复制大字体。
+- **往返切换幂等**：`customize.sh` / `apply.sh` 会在首次修改前把纯净 `system/etc/fonts.xml` 备份到 `backup/fonts.xml`，`fontmm-wght` 始终以该备份为基准重写 `fonts.xml` 并 `-sync` 到各派生配置，保证 `可变字体 <-> 多字重` 任意切换与混合模式完全可逆。
 
 ### 补充字库
 
@@ -293,17 +301,16 @@ python3 dev/check-unicode-coverage.py "Archaic" "Seal"       # 只测指定区�
 ```
 
 1. **安装阶段**（`customize.sh`）：系统检查（ColorOS 版本、KernelSU 元模块、Zygisk 环境）
-   → 停用重叠的外部 Fontloader → 更新模式检测与旧字体继承 → 扫描设备系统 XML 生成派生字体配置
+   → 停用重叠的外部 Fontloader → 更新模式检测与旧字体/配置继承（含 `slot-modes.txt`、`wght-mode.txt`、`wght-map.txt` 与 `FONTS/multi/`）
+   → 扫描设备系统 XML 生成派生字体配置并备份纯净 `backup/fonts.xml`
    → 调用 `apply.sh` 完成首次字体安装
-2. **换字体阶段**（WebUI）：选择文件 → 复制到 `FONTS/` → 调用同一个 `apply.sh`，两条路径行为一致
-3. **`apply.sh` 核心逻辑**：按字体映射表把 `FONTS/` 中的字体复制到 `system/fonts/` 的对应文件，
-   缺繁体/英文时回退简体；英文槽位在复制前会检测并裁掉 CJK 字形（issue #10）
-4. **字体生效**：ColorOS 通过 `/system/etc/fonts.xml` 等配置引用 `SysFont*` / `SysSans*` 字体族，
+2. **换字体阶段**（WebUI）：选择文件 → 写入 `FONTS/slot-modes.txt` 与对应单/多字重文件（不删除另一模式已选文件）→ 调用同一个 `apply.sh`，两条路径行为一致
+3. **`apply.sh` 核心逻辑**：按槽位模式把 `FONTS/` 或 `FONTS/multi/` 中的字体复制到 `system/fonts/`（缺失繁体/英文时回退简体；英文单/多字重均检测并裁掉 CJK 字形），随后统一调用 `fontmm-wght -sync` 生成单字体 `wght` 覆写与多字重静态 XML 映射
+4. **字体生效**：ColorOS 通过 `/system/etc/fonts.xml` 等配置引用 `SysFont*` / `SysSans*` / `FontMM-*` 字体，
    模块只内置 `fonts.xml` 主配置，各派生配置（`fonts_base.xml` / `fonts_ule.xml` /
-   `font_fallback.xml`）由安装时扫描设备系统 XML 生成（缺失时回退内置），字重覆写时
-   `fontmm-wght -sync` 统一同步，提升跨 ColorOS 版本兼容性
-5. **字体预加载**（`zygisk/arm64-v8a.so`）：App 进程 specialize 前，模块把 FontMM 的字体文件
-   预读进系统字体缓存，使被「卸载模块」的 App 仍能正常渲染字体
+   `font_fallback.xml`）由安装时扫描设备系统 XML 生成（缺失时回退内置），统一经 `fontmm-wght -sync` 同步，提升跨 ColorOS 版本兼容性
+5. **字体预加载**（`zygisk/arm64-v8a.so`）：App 进程 specialize 前，模块把 FontMM 实际挂载的字体文件
+   预读进系统字体缓存（未设置的槽位或字重通过 `access()` 自动跳过），使被「卸载模块」的 App 仍能正常渲染字体
 
 ## 发布流程
 
