@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="./assets/logo.png" alt="FontMM" width="160" />
+  <img src="./docs/assets/logo.png" alt="FontMM" width="160" />
 </div>
 
 <h1 align="center">FontMM</h1>
@@ -16,18 +16,18 @@
 
 - Material 风格的管理界面，在支持 WebUI 的 Root 管理器中直接打开
 - 多槽位字体分别选择，满足你的个性化需求
-- 支持按槽位独立切换**可变字体 / 多字重模式**，可为 `100`–`900` 各字重分别指定不同粗细的静态字体
+- 支持按槽位独立切换可变字体 / 多字重模式
 - 可变字体 wght 范围与实际字重等级不符时可选择覆写配置，保证正确映射
 - 内置字库补充字体，兜底 CJK 扩展区、Unicode 18.0 全覆盖
 - 内置字体预加载，无需额外安装 Fontloader
 
 ## 支持环境
 
-| 项目         | 要求                    |
-| ------------ | ----------------------- |
-| 已测试的系统 | ColorOS 16 - 17         |
-| Root 环境    | Magisk 20.4+ / KernelSU |
-| 字体格式     | `.ttf`                  |
+| 项目               | 要求                    |
+| ------------------ | ----------------------- |
+| 已测试的系统       | ColorOS 16 - 17         |
+| 已测试的 Root 环境 | Magisk 20.4+ / KernelSU |
+| 支持的字体格式     | `.ttf`                  |
 
 ## 安装
 
@@ -37,22 +37,20 @@
 
 每个 Release 提供两个压缩包，区别仅在于是否预置字体：
 
-| 包名               | 内容                            | 适用场景                                     |
-| ------------------ | ------------------------------- | -------------------------------------------- |
-| `..._preplace.zip` | 含预置简体字体 `FONTS/hans.ttf` | **全新安装**，刷入后开箱即用                 |
-| `..._template.zip` | `FONTS/` 为空目录               | **更新模块**，自动继承旧模块字体，包体积更小 |
-
-> 若用 `_template` 版全新安装，需自行在 `FONTS/` 放入简体字体 `hans.ttf`，否则安装会失败。
+| 包名               | 内容                                         | 适用场景                                                     |
+| ------------------ | -------------------------------------------- | ------------------------------------------------------------ |
+| `..._preplace.zip` | 含预置简体字体 `FONTS/hans.ttf`（OPPO Sans） | **全新安装**，刷入后开箱即用                                 |
+| `..._template.zip` | `FONTS/` 为空目录                            | **更新模块**，自动继承旧模块字体，包体积更小，若用此版全新安装，需自行在 `FONTS/` 至少放入简体字体 `hans.ttf`，否则安装会失败 |
 
 ### 安装依赖
 
-按你的 Root 管理器完成下表配置。三行都需要满足：
+按你的 Root 管理器完成下表配置：
 
-| 依赖           | KernelSU 及分支                                                                                                                                                                                                                                                  | Magisk 及分支                                                                                                                                       |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **元模块**     | 若管理器支持元模块则**必须**安装，否则模块无法挂载。参见[什么是元模块](https://kernelsu.org/zh_CN/guide/metamodule.html)。已测试：[mountify](https://github.com/backslashxx/mountify/releases) [hybrid_mount](https://github.com/Hybrid-Mount/meta-hybrid_mount) | 不适用                                                                                                                                              |
-| **Zygisk**     | 安装独立提供者：[Zygisk Next](https://github.com/Dr-TSNG/ZygiskNext/releases) 或 [ReZygisk](https://github.com/PerformanC/ReZygisk/releases)                                                                                                                     | 在设置中启用内置 Zygisk                                                                                                                             |
-| **WebUI 支持** | 管理器自带                                                                                                                                                                                                                                                       | 需外置 App：[WebUI X Portable](https://github.com/MMRLApp/WebUI-X-Portable) 或 [KsuWebUI Standalone](https://github.com/5ec1cff/KsuWebUIStandalone) |
+| 依赖           | KernelSU 及分支                                              | Magisk 及分支                                                |
+| -------------- | ------------------------------------------------------------ | ------------------------------------------------------------ |
+| **元模块**     | 已测试：[mountify](https://github.com/backslashxx/mountify/releases), [hybrid_mount](https://github.com/Hybrid-Mount/meta-hybrid_mount)。若管理器支持元模块则**必须**安装，否则模块无法挂载。参见[什么是元模块](https://kernelsu.org/zh_CN/guide/metamodule.html)。 | 不需要                                                       |
+| **Zygisk**     | [Zygisk Next](https://github.com/Dr-TSNG/ZygiskNext/releases) 或 [ReZygisk](https://github.com/PerformanC/ReZygisk/releases) | 在设置中启用内置 Zygisk                                      |
+| **WebUI 支持** | 管理器自带，无需额外安装                                     | 需外置 App：[WebUI X Portable](https://github.com/MMRLApp/WebUI-X-Portable) 或 [KsuWebUI Standalone](https://github.com/5ec1cff/KsuWebUIStandalone) |
 
 补充说明：
 
@@ -60,7 +58,7 @@
 - **Zygisk Next 用户**：需在其 WebUI 中把「排除列表策略」改为**仅还原挂载**。
 - **管理器配置**：本模块已内置字体预加载，可以不必关闭「默认卸载模块」以及「卸载模块（内核级）」，**但仍建议关闭**——关闭后模块才能尽可能全场景覆盖。若选择不关闭，可用 App Profile 单独为某个应用关闭「卸载模块」并重启该应用。
 
-> **不再需要 Fontloader**：从 Android 12 起字体改为 App 启动时按需加载，被「卸载模块」的 App 会因找不到字体而异常。Fontloader 这类模块的作用就是提前把字体读进缓存，**本模块已内置该能力**。若你此前装过 Fontloader，刷入时会自动为其添加 `disable` 文件停用（不影响其数据，删除该文件即可恢复）。
+> **不再需要 Fontloader**：**本模块已内置同款能力**。若你此前装过 Fontloader，刷入时会自动为其添加 `disable` 文件停用（不影响其数据，删除该文件即可恢复）。
 
 ## 使用
 
