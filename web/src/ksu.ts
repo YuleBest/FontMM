@@ -395,6 +395,9 @@ export async function getPreloaderStatus(): Promise<PreloaderStatus> {
       //    模块都有 (本模块自己也有), 据此判断会把消费者误认成提供者。
       //    这些文件名取自 Zygisk Next 与 ReZygisk 的实际安装布局。
       `for d in /data/adb/modules/*; do [ -d "$d" ] || continue; n=$(basename "$d"); [ "$n" = "FontMM" ] && continue; [ -f "$d/disable" ] && continue; for f in "$d/lib64/libzygisk.so" "$d/lib/libzygisk.so" "$d/bin/zygiskd64" "$d/bin/zygiskd32" "$d/bin/zygiskd" "$d/lib64/libzn_loader.so" "$d/lib/libzn_loader.so"; do if [ -f "$f" ]; then echo "PROV:$n"; break; fi; done; done`,
+      // 4. 管理器内置 Zygisk (如 KernelSU / Sukisu 的内置实现): 无独立提供者模块,
+      //    仅由管理器自身提供, 以内置标记文件是否存在为准。
+      `if [ -f /data/adb/ksu/.builtin_zygisk ]; then echo 'KSU:yes'; else echo 'KSU:no'; fi`,
     ].join('; ');
 
     const { errno, stdout } = await exec(cmd);
@@ -426,6 +429,13 @@ export async function getPreloaderStatus(): Promise<PreloaderStatus> {
       };
       status.zygiskReady = true;
       status.provider = friendly[name.toLowerCase()] ?? name;
+    }
+
+    // 管理器内置 Zygisk (KernelSU / Sukisu 等): 未识别到独立提供者时,
+    // 以内置标记文件的存在为准。
+    if (!status.zygiskReady && lines.includes('KSU:yes')) {
+      status.zygiskReady = true;
+      status.provider = '管理器内置 Zygisk';
     }
   } catch {
     // 读取失败保持默认值 (未安装 / 不可用)

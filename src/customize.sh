@@ -235,6 +235,13 @@ CHECK_ZYGISK_ENV() {
         done
     fi
 
+    # 管理器内置 Zygisk (如 KernelSU / Sukisu 的内置实现): 无独立提供者模块,
+    # 仅由管理器自身提供, 以内置标记文件是否存在为准。
+    if [ "$ok" -eq 0 ] && [ -f /data/adb/ksu/.builtin_zygisk ]; then
+        log_succ "检测到管理器内置 Zygisk"
+        ok=1
+    fi
+
     if [ "$ok" -eq 0 ]; then
         log_warn "未检测到可用的 Zygisk 环境"
         log "模块的字体预加载依赖 Zygisk, 缺少时被卸载模块的应用可能字体异常"
