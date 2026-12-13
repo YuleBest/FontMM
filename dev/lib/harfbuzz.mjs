@@ -119,7 +119,8 @@ export async function ensureHarfBuzzSource() {
 
   log.step('解压 harfbuzz 源码...');
   await fsp.mkdir(srcRoot, { recursive: true });
-  run('tar', ['xf', archive, '-C', SOURCE_CACHE_DIR]);
+  // --no-same-owner: root 容器等无法 chown 的环境下, 恢复属主会让 tar 退出码非 0
+  run('tar', ['--no-same-owner', '-xf', archive, '-C', SOURCE_CACHE_DIR]);
   // 解压后应出现 harfbuzz-<版本>/src
   try {
     await fsp.access(sentinel);
