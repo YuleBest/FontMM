@@ -162,8 +162,17 @@ func fontEntryFor(spec familySpec, weight, axisWght int) string {
         </font>`, weight, spec.postScript, spec.fontFile, axisWght)
 }
 
-// 生成 zh-Hans/zh-Hant 家族的 fallbackFor="serif" 400 条目
-func serifEntry(spec familySpec, fontFile string) string {
+// 生成 zh-Hans/zh-Hant 家族的 fallbackFor="serif" 400 条目。
+// axisWght > 0 时带 wght 轴 (单可变字体): 否则命中 serif fallback 的应用
+// 会拿到字体默认实例, 忽略用户的字重设置 (issue #28)。
+// axisWght == 0 时不带轴 (多字重静态文件本身即目标字重)。
+func serifEntry(spec familySpec, fontFile string, axisWght int) string {
+	if axisWght > 0 {
+		return fmt.Sprintf(`        <font weight="400" style="normal" fallbackFor="serif"
+            postScriptName="%s">%s
+            <axis tag="wght" stylevalue="%d"/>
+        </font>`, spec.postScript, fontFile, axisWght)
+	}
 	return fmt.Sprintf(`        <font weight="400" style="normal" fallbackFor="serif"
             postScriptName="%s">%s
         </font>`, spec.postScript, fontFile)
@@ -186,7 +195,7 @@ func generateMultiFamily(spec familySpec, weights []int, multi MultiSlotConfig) 
 		file := multiFontFile(spec, multi.SourceSlot, resolved)
 		lines = append(lines, staticFontEntryFor(spec, w, file))
 		if spec.serifFallback && w == 400 {
-			lines = append(lines, serifEntry(spec, file))
+			lines = append(lines, serifEntry(spec, file, 0))
 		}
 	}
 	return "    " + spec.openTag + "\n" + strings.Join(lines, "\n") + "\n    </family>"
@@ -203,25 +212,44 @@ func generateFamily(spec familySpec, weights []int, min, max, mode int, customMa
 		}
 		sort.Ints(ws)
 	}
+	axisFor := func(w int) int {
+		if mode == 2 {
+			return AveragedAxis(min, max, w)
+		}
+		if mode == 3 {
+			if v, ok := customMap[w]; ok {
+				return v
+			}
+			return AveragedAxis(min, max, w)
+		}
+		return w
+	}
 	var lines []string
+	serifDone := false
 	for _, w := range ws {
 		if mode == 1 && (w < min || w > max) {
 			continue
 		}
-		axis := w
-		if mode == 2 {
-			axis = AveragedAxis(min, max, w)
-		} else if mode == 3 {
-			if v, ok := customMap[w]; ok {
-				axis = v
-			} else {
-				axis = AveragedAxis(min, max, w)
+		lines = append(lines, fontEntryFor(spec, w, axisFor(w)))
+		if spec.serifFallback && w == 400 {
+			lines = append(lines, serifEntry(spec, spec.fontFile, axisFor(400)))
+			serifDone = true
+		}
+	}
+	// 裁切模式下 400 被裁掉时 (如最小字重 500) serif fallback 不能跟着消失,
+	// 否则命中 serif 的应用会回退到系统 serif 或默认实例 (issue #28);
+	// 轴值钳制到裁切范围内最接近 400 的一端。
+	if spec.serifFallback && !serifDone {
+		axis := axisFor(400)
+		if mode == 1 {
+			if axis < min {
+				axis = min
+			}
+			if axis > max {
+				axis = max
 			}
 		}
-		lines = append(lines, fontEntryFor(spec, w, axis))
-		if spec.serifFallback && w == 400 {
-			lines = append(lines, serifEntry(spec, spec.fontFile))
-		}
+		lines = append(lines, serifEntry(spec, spec.fontFile, axis))
 	}
 	return "    " + spec.openTag + "\n" + strings.Join(lines, "\n") + "\n    </family>"
 }

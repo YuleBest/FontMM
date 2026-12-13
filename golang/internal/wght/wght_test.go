@@ -379,3 +379,33 @@ func TestApplyToDirMultiAndMixedRoundtrip(t *testing.T) {
 		t.Errorf("切回 single mode=0 后未能完整还原纯净 XML:\n%s", string(restored))
 	}
 }
+
+// serif fallback 必须带 wght 轴, 且裁切掉 400 时不能消失 (issue #28)
+func TestSerifFallbackAxis(t *testing.T) {
+	xml := "<familyset>\n    <family lang=\"zh-Hans\">\n" +
+		"        <font weight=\"400\" style=\"normal\">SysSans-Hans-Regular.ttf</font>\n" +
+		"    </family>\n</familyset>\n"
+
+	// 平均分配: serif 条目应带映射后的 400 轴
+	out := ApplyWghtMode(xml, 2, 150, 700, nil)
+	if !strings.Contains(out, "fallbackFor=\"serif\"") {
+		t.Fatal("mode=2 丢失 serif fallback")
+	}
+	serif := out[strings.Index(out, "fallbackFor=\"serif\""):]
+	if !strings.Contains(serif[:strings.Index(serif, "</font>")], `stylevalue="400"`) {
+		t.Errorf("mode=2 serif 条目应带 wght=400 轴:\n%s", out)
+	}
+
+	// 裁切 min=500: 400 条目被裁掉, serif 仍在且轴钳制到 500
+	out = ApplyWghtMode(xml, 1, 500, 900, nil)
+	if strings.Contains(out, `<font weight="400" style="normal"  postScriptName`) {
+		t.Errorf("mode=1 min=500 不应保留 400 普通条目:\n%s", out)
+	}
+	if !strings.Contains(out, "fallbackFor=\"serif\"") {
+		t.Fatalf("mode=1 min=500 丢失 serif fallback:\n%s", out)
+	}
+	serif = out[strings.Index(out, "fallbackFor=\"serif\""):]
+	if !strings.Contains(serif[:strings.Index(serif, "</font>")], `stylevalue="500"`) {
+		t.Errorf("mode=1 min=500 serif 轴应钳制到 500:\n%s", out)
+	}
+}
