@@ -44,7 +44,7 @@ using zygisk::ServerSpecializeArgs;
 // 需要预热的字体 (系统路径)。
 //
 // 这些正是 apply.sh 会写入 system/fonts/ 的文件, 也是在 fonts.xml 中被
-// sans-serif / sys-sans-en / zh-Hans / zh-Hant 等家族引用的文件。缺一个都可能
+// sans-serif / sys-sans-en / zh-* / ja / ko 等家族引用的文件。缺一个都可能
 // 让某个家族在 DenyList 应用里渲染失败。
 //
 // 注意: 仅列出 FontMM 确实会替换的文件 (与 src/apply.sh 的映射表保持一致);
@@ -85,6 +85,26 @@ static const char *const kFontFiles[] = {
     "/system/fonts/FontMM-En-700.ttf",
     "/system/fonts/FontMM-En-800.ttf",
     "/system/fonts/FontMM-En-900.ttf",
+    // 日语槽位
+    "/system/fonts/FontMM-Ja-Regular.ttf",
+    "/system/fonts/FontMM-Ja-100.ttf",
+    "/system/fonts/FontMM-Ja-200.ttf",
+    "/system/fonts/FontMM-Ja-300.ttf",
+    "/system/fonts/FontMM-Ja-500.ttf",
+    "/system/fonts/FontMM-Ja-600.ttf",
+    "/system/fonts/FontMM-Ja-700.ttf",
+    "/system/fonts/FontMM-Ja-800.ttf",
+    "/system/fonts/FontMM-Ja-900.ttf",
+    // 韩语槽位
+    "/system/fonts/FontMM-Ko-Regular.ttf",
+    "/system/fonts/FontMM-Ko-100.ttf",
+    "/system/fonts/FontMM-Ko-200.ttf",
+    "/system/fonts/FontMM-Ko-300.ttf",
+    "/system/fonts/FontMM-Ko-500.ttf",
+    "/system/fonts/FontMM-Ko-600.ttf",
+    "/system/fonts/FontMM-Ko-700.ttf",
+    "/system/fonts/FontMM-Ko-800.ttf",
+    "/system/fonts/FontMM-Ko-900.ttf",
     // 等宽槽位
     "/system/fonts/DroidSansMono.ttf",
     // Emoji 槽位

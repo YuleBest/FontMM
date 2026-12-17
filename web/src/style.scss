@@ -116,6 +116,86 @@ body.title-scrolled {
   align-items: stretch;
 }
 
+// “更多语言”折叠分组: 默认收起, 展开后显示日/韩独立槽位
+md-filled-card.more-languages-card {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  --md-filled-card-container-color: var(--md-sys-color-surface-container);
+  --md-filled-card-container-shape: var(--md-shape-corner-large);
+
+  .more-languages-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    padding: 16px;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+
+    &:active {
+      opacity: 0.72;
+    }
+  }
+
+  .more-languages-title-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .more-languages-title {
+    font-size: var(--md-sys-typescale-title-medium-size);
+    font-weight: var(--md-sys-typescale-title-medium-weight);
+    color: var(--md-sys-color-on-surface);
+  }
+
+  .more-languages-summary {
+    font-size: var(--md-sys-typescale-body-small-size);
+    color: var(--md-sys-color-on-surface-variant);
+  }
+
+  .more-languages-arrow {
+    flex-shrink: 0;
+    color: var(--md-sys-color-on-surface-variant);
+    transition: transform var(--md-duration-emphasized) var(--md-easing-emphasized);
+  }
+
+  .more-languages-body {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition: grid-template-rows var(--md-duration-emphasized) var(--md-easing-emphasized);
+
+    > .more-languages-content {
+      min-height: 0;
+      overflow: hidden;
+    }
+  }
+
+  .more-languages-slots {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 0 12px 12px;
+  }
+
+  &.collapsed {
+    .more-languages-body {
+      grid-template-rows: 0fr;
+    }
+
+    .more-languages-arrow {
+      transform: rotate(-90deg);
+    }
+  }
+}
+
 // ---------------- 3. 配置页槽位卡片 ----------------
 // M3 filled card: 无阴影无边框 (设置项列表层级), 选中态用 tonal 容器色
 md-filled-card.slot-card {

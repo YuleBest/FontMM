@@ -88,6 +88,12 @@ await check('fonts.xml 为合法 XML', async () => {
   if (!/<familyset[\s>]/.test(stripped)) throw new Error('缺少 <familyset> 根元素');
   if (!/<\/familyset>/.test(stripped)) throw new Error('缺少 </familyset> 结束标签');
   if (!/name="sans-serif"/.test(stripped)) throw new Error('缺少 sans-serif 家族');
+  for (const font of ['FontMM-Ja-Regular.ttf', 'FontMM-Ko-Regular.ttf']) {
+    if (!stripped.includes(font)) throw new Error(`缺少独立日/韩字体家族引用: ${font}`);
+  }
+  if (!/NotoSansCJK-Regular\.ttc/.test(stripped)) {
+    throw new Error('系统 NotoSansCJK 回退被意外移除');
+  }
 });
 
 // 派生配置不应被提交 (由设备端 customize.sh 生成, 打包时也会自动排除)
@@ -123,9 +129,9 @@ await check('派生字体配置未被 git 跟踪', async () => {
 // apply.sh 的占位字体映射 与 empty-font.mjs 的占位清单 必须一致
 //
 // apply.sh 里有三类单引号字体名:
-//   1. 多行的基础占位赋值 (hans_fonts/hant_fonts/en_fonts) —— 0 字节占位文件,
+//   1. 多行的基础占位赋值 (hans/hant/en) —— 0 字节占位文件,
 //      必须与 empty-font.mjs 的 PLACEHOLDERS 一一对应
-//   2. 多字重扩展文件名 (FontMM-{Hans,Hant,En}-{100..900}.ttf) —— 按需生成,
+//   2. 多字重扩展文件名 (FontMM-{Hans,Hant,En,Ja,Ko}-{100..900}.ttf) —— 按需生成,
 //      不经过占位机制, 不属于 PLACEHOLDERS, 但必须被 Zygisk 预热清单覆盖
 //   3. 单行的系统字体名 (DroidSansMono.ttf / NotoColorEmoji.ttf) —— 直接替换系统
 //      字体文件, 不经过占位机制, 不属于占位清单
@@ -165,7 +171,7 @@ await check('Zygisk 预热字体清单与 apply.sh 一致', async () => {
   const applySh = await fsp.readFile(path.join(SRC_DIR, 'apply.sh'), 'utf8');
 
   // apply.sh 会写入 system/fonts/ 的全部文件名:
-  //   1. 占位字体 (hans/hant/en 三组多行列表)
+  //   1. 各槽位字体列表 (hans/hant/en/ja/ko, 其中 ja/ko 使用按需生成的 FontMM-* 文件)
   //   2. 直接替换的系统字体 (DroidSansMono / NotoColorEmoji, 单行)
   const expected = new Set();
   for (const m of applySh.matchAll(/'([^']*)'/g)) {

@@ -409,3 +409,113 @@ func TestSerifFallbackAxis(t *testing.T) {
 		t.Errorf("mode=1 min=500 serif 轴应钳制到 500:\n%s", out)
 	}
 }
+
+// 日语/韩语专用家族位于系统原家族之前; 覆写只改专用家族, 不改共享 TTC 的系统家族.
+func TestApplyWghtModeJapaneseAndKorean(t *testing.T) {
+	xml := "<familyset>\n" +
+		"    <family lang=\"ja\">\n        <font weight=\"400\" style=\"normal\">FontMM-Ja-Regular.ttf</font>\n    </family>\n" +
+		"    <family lang=\"ja\">\n        <font weight=\"400\" style=\"normal\">NotoSansCJK-Regular.ttc</font>\n    </family>\n" +
+		"    <family lang=\"ko\">\n        <font weight=\"400\" style=\"normal\">FontMM-Ko-Regular.ttf</font>\n    </family>\n" +
+		"    <family lang=\"ko\">\n        <font weight=\"400\" style=\"normal\">NotoSansCJK-Regular.ttc</font>\n    </family>\n" +
+		"</familyset>\n"
+
+	out := ApplyWghtMode(xml, 2, 150, 700, nil)
+	if strings.Contains(out, `postScriptName=""`) {
+		t.Errorf("无 postScriptName 的家族不应生成空属性:\n%s", out)
+	}
+	if strings.Count(out, `>FontMM-Ja-Regular.ttf`) == 0 || strings.Count(out, `>FontMM-Ko-Regular.ttf`) == 0 {
+		t.Errorf("日语/韩语专用家族未被覆写:\n%s", out)
+	}
+	if strings.Count(out, `stylevalue="233"`) != 2 {
+		t.Errorf("日语/韩语家族各应有 1 处平均分配轴值 233, 实际 %d:\n%s", strings.Count(out, `stylevalue="233"`), out)
+	}
+	if strings.Count(out, `fallbackFor="serif"`) != 2 {
+		t.Errorf("日语/韩语家族各应保留 serif fallback, 实际 %d:\n%s", strings.Count(out, `fallbackFor="serif"`), out)
+	}
+	if strings.Count(out, ">NotoSansCJK-Regular.ttc</font>") != 2 {
+		t.Errorf("系统原日语/韩语家族应保持不变:\n%s", out)
+	}
+}
+
+// 旧模板没有专用日/韩家族时, 字重覆写不能误改引用共享 TTC 的系统家族.
+func TestApplyWghtModeIgnoresSystemJapaneseWithoutUserFamily(t *testing.T) {
+	xml := "<familyset>\n" +
+		"    <family lang=\"ja\">\n        <font weight=\"400\" style=\"normal\">NotoSansCJK-Regular.ttc</font>\n    </family>\n" +
+		"    <family lang=\"ko\">\n        <font weight=\"400\" style=\"normal\">NotoSansCJK-Regular.ttc</font>\n    </family>\n" +
+		"</familyset>\n"
+	if out := ApplyWghtMode(xml, 2, 150, 700, nil); out != xml {
+		t.Errorf("缺少 FontMM 专用家族时不应改系统日韩字体:\n%s", out)
+	}
+}
+
+// 日语/韩语多字重只映射到各自的 FontMM 文件, 400 复用 Regular.
+func TestApplyMultiJapaneseAndKorean(t *testing.T) {
+	userFamily := func(lang, file string) string {
+		var b strings.Builder
+		fmt.Fprintf(&b, "    <family lang=%q>\n", lang)
+		for _, w := range Weights {
+			fmt.Fprintf(&b, "        <font weight=\"%d\" style=\"normal\">%s</font>\n", w, file)
+		}
+		b.WriteString("    </family>\n")
+		return b.String()
+	}
+	xml := "<familyset>\n" +
+		userFamily("ja", "FontMM-Ja-Regular.ttf") +
+		"    <family lang=\"ja\">\n        <font weight=\"400\" style=\"normal\">NotoSansCJK-Regular.ttc</font>\n    </family>\n" +
+		userFamily("ko", "FontMM-Ko-Regular.ttf") +
+		"    <family lang=\"ko\">\n        <font weight=\"400\" style=\"normal\">NotoSansCJK-Regular.ttc</font>\n    </family>\n" +
+		"</familyset>\n"
+	multi := map[string]*MultiSlotConfig{
+		"ja": {SourceSlot: "ja", Available: []int{400, 700}},
+		"ko": {SourceSlot: "ko", Available: []int{400, 800}},
+	}
+	out := ApplyWghtAndMulti(xml, 0, 100, 900, nil, multi)
+	for _, want := range []string{
+		">FontMM-Ja-Regular.ttf</font>",
+		">FontMM-Ja-700.ttf</font>",
+		">FontMM-Ko-Regular.ttf</font>",
+		">FontMM-Ko-800.ttf</font>",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("多字重映射缺失 %s:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "FontMM-Ja-800.ttf") || strings.Contains(out, "FontMM-Ko-700.ttf") {
+		t.Errorf("未选择的字重不应生成文件:\n%s", out)
+	}
+	if strings.Count(out, ">NotoSansCJK-Regular.ttc</font>") != 2 {
+		t.Errorf("系统原日语/韩语家族应保持不变:\n%s", out)
+	}
+}
+
+// 日语/韩语槽位多字重独立解析, 无字重时保持系统字体而不是回退中文.
+func TestResolveMultiConfigsLanguageSlots(t *testing.T) {
+	dir := t.TempDir()
+	mkfile := func(rel string) {
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mkfile("FONTS/multi/hans/400.ttf")
+	mkfile("FONTS/multi/ja/700.ttf")
+	mkfile("FONTS/slot-modes.txt") // 下面覆盖成真实内容
+	if err := os.WriteFile(filepath.Join(dir, "FONTS/slot-modes.txt"),
+		[]byte("hans=multi\nhant=single\nen=single\nja=multi\nko=multi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got := ResolveMultiConfigs(dir)
+	if ja := got["ja"]; ja == nil || ja.SourceSlot != "ja" || len(ja.Available) != 1 || ja.Available[0] != 700 {
+		t.Fatalf("ja 多字重配置异常: %#v", ja)
+	}
+	if _, ok := got["ko"]; ok {
+		t.Errorf("ko 无多字重字体时不应回退中文: %#v", got["ko"])
+	}
+	if got["hant"] == nil || got["hant"].SourceSlot != "hans" {
+		t.Errorf("繁体未设置时仍应回退简体: %#v", got["hant"])
+	}
+}

@@ -13,7 +13,19 @@ function extractFamilyName(font: any): string | null {
     if (!table) return null;
     const family = table.fontFamily ?? table.fullName;
     if (!family || typeof family !== 'object') return null;
-    for (const lang of ['zh-CN', 'zh-Hans', 'zh', 'zh-TW', 'zh-Hant', 'en', 'en-US']) {
+    for (const lang of [
+      'zh-CN',
+      'zh-Hans',
+      'zh',
+      'zh-TW',
+      'zh-Hant',
+      'ja',
+      'ja-JP',
+      'ko',
+      'ko-KR',
+      'en',
+      'en-US',
+    ]) {
       if (typeof family[lang] === 'string' && family[lang]) return family[lang];
     }
     const first = Object.values(family).find((v) => typeof v === 'string' && v);
@@ -48,6 +60,8 @@ export async function readFontInfo(file: string): Promise<FontInfo> {
       'hans.ttf': { name: 'HarmonyOS Sans SC', size: '13.5 MB', variable: true, wght: '100-900' },
       'hant.ttf': { name: '源樣明體', size: '21.2 MB', variable: false },
       'en.ttf': { name: 'Inter Variable', size: '0.8 MB', variable: true, wght: '200-700' },
+      'ja.ttf': { name: 'Noto Serif CJK JP', size: '18.6 MB', variable: false },
+      'ko.ttf': { name: 'Noto Serif CJK KR', size: '18.2 MB', variable: false },
       'mono.ttf': { name: 'JetBrains Mono', size: '1.2 MB', variable: false },
       'emoji.ttf': { name: 'Noto Color Emoji', size: '9.8 MB', variable: false },
     };
@@ -60,12 +74,18 @@ export async function readFontInfo(file: string): Promise<FontInfo> {
         wghtRange: mock.wght,
       };
     }
-    const multiMatch = file.match(/^multi-(hans|hant|en)-(\d+)\.ttf$/);
+    const multiMatch = file.match(/^multi-(hans|hant|en|ja|ko)-(\d+)\.ttf$/);
     if (multiMatch) {
       const slot = multiMatch[1];
       const w = multiMatch[2];
-      const baseName =
-        slot === 'hans' ? 'PingFang SC' : slot === 'hant' ? 'PingFang TC' : 'SF Pro Text';
+      const baseNames: Record<string, string> = {
+        hans: 'PingFang SC',
+        hant: 'PingFang TC',
+        ja: 'Yu Mincho',
+        ko: 'Nanum Myeongjo',
+        en: 'SF Pro Text',
+      };
+      const baseName = baseNames[slot] ?? 'SF Pro Text';
       const weightLabel: Record<string, string> = {
         '100': 'Thin',
         '200': 'ExtraLight',

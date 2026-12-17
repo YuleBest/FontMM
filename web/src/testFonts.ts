@@ -1,6 +1,6 @@
 import { getSelectedMultiWeights, isSlotConfigured, slots } from './slots';
 import { listFontsDir } from './fontFiles';
-import { MULTI_WEIGHTS } from './constants';
+import { MULTI_SLOT_KEYS, MULTI_WEIGHTS } from './constants';
 import { nearestWeight } from './fontsXml';
 import type { FontSlot, MultiSlotKey, WeightLevel } from './types';
 
@@ -13,6 +13,8 @@ const TEST_FAMILIES: Record<TestSlot, string> = {
   hans: 'FontMM-Hans',
   hant: 'FontMM-Hant',
   en: 'FontMM-En',
+  ja: 'FontMM-Ja',
+  ko: 'FontMM-Ko',
 };
 
 // 记录已注册进 document.fonts 的 FontFace, 刷新时先清理避免旧字重描述符残留
@@ -112,18 +114,22 @@ export async function loadTestFonts(): Promise<void> {
   const available = await listFontsDir();
 
   const loaded = new Map<TestSlot, boolean>();
-  for (const key of ['hans', 'hant', 'en'] as const) {
+  for (const key of MULTI_SLOT_KEYS) {
     loaded.set(key, await loadSlotFamily(key, available));
   }
 
-  // fallback 逻辑: hant/en 当前模式未配置时回退 hans
+  // fallback 逻辑: hant/en 未配置时回退 hans; ja/ko 未配置时保持系统字体
   const hans = loaded.get('hans') ? TEST_FAMILIES.hans : 'sans-serif';
   const hant = loaded.get('hant') ? TEST_FAMILIES.hant : hans;
   const en = loaded.get('en') ? TEST_FAMILIES.en : hans;
+  const ja = loaded.get('ja') ? TEST_FAMILIES.ja : 'sans-serif';
+  const ko = loaded.get('ko') ? TEST_FAMILIES.ko : 'sans-serif';
 
   const hansLabel = isSlotConfigured(slots.hans) ? describeSlot('hans') : null;
   const hantLabel = isSlotConfigured(slots.hant) ? describeSlot('hant') : null;
   const enLabel = isSlotConfigured(slots.en) ? describeSlot('en') : null;
+  const jaLabel = isSlotConfigured(slots.ja) ? describeSlot('ja') : null;
+  const koLabel = isSlotConfigured(slots.ko) ? describeSlot('ko') : null;
 
   const setTag = (id: string, text: string) => {
     const el = document.getElementById(id);
@@ -132,6 +138,8 @@ export async function loadTestFonts(): Promise<void> {
   setTag('hans-tag', hansLabel || '未设置, 使用系统字体');
   setTag('hant-tag', hantLabel || (hansLabel ? `回退 ${hansLabel}` : '未设置, 使用系统字体'));
   setTag('en-tag', enLabel || (hansLabel ? `回退 ${hansLabel}` : '未设置, 使用系统字体'));
+  setTag('ja-tag', jaLabel || '未设置, 保持系统日语字体');
+  setTag('ko-tag', koLabel || '未设置, 保持系统韩语字体');
   setTag('weight-tag', `使用 ${hansLabel ?? '系统字体'}`);
 
   const varSlot: FontSlot | null =
@@ -148,8 +156,10 @@ export async function loadTestFonts(): Promise<void> {
   setFamily('test-hans', hans, 'sans-serif');
   setFamily('test-hant', hant, `'${hans}', sans-serif`);
   setFamily('test-en', en, `'${hans}', sans-serif`);
+  setFamily('test-ja', ja, 'sans-serif');
+  setFamily('test-ko', ko, 'sans-serif');
 
-  const fallbackChain = [...new Set([hans, hant, en])].map((f) => `'${f}'`).join(', ');
+  const fallbackChain = [...new Set([hans, hant, en, ja, ko])].map((f) => `'${f}'`).join(', ');
   const fullChain = `${fallbackChain}, sans-serif`;
   document.querySelectorAll<HTMLElement>('.test-w-text').forEach((el) => {
     el.style.fontFamily = fullChain;

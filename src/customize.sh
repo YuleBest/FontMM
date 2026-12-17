@@ -67,7 +67,7 @@ IMPORT_OLD_FONTS() {
 
     mkdir -p "$MOD_WORK_PATH"
     local f=""
-    for f in hans.ttf hant.ttf en.ttf mono.ttf emoji.ttf slot-modes.txt wght-mode.txt wght-map.txt; do
+    for f in hans.ttf hant.ttf en.ttf ja.ttf ko.ttf mono.ttf emoji.ttf slot-modes.txt wght-mode.txt wght-map.txt; do
         if [ -f "$old_fonts/$f" ]; then
             if cp -f "$old_fonts/$f" "$MOD_WORK_PATH/$f"; then
                 log_succ "已从旧模块继承: $f"
@@ -362,14 +362,15 @@ MAIN() {
     DETECT_UPDATE_MODE
     IMPORT_OLD_FONTS
 
-    # 同步派生字体配置 (设备 XML 扫描 + fontmm-wght -sync)
-    SYNC_FONT_XMLS
-
     # 备份纯净的 fonts.xml, 供 apply.sh 在单字体 <-> 多字重间往返切换
+    # 必须在 SYNC_FONT_XMLS 之前刷新, 避免更新安装时沿用旧版 backup 覆盖新模板
     if [ -f "$MODPATH/system/etc/fonts.xml" ]; then
         mkdir -p "$MODPATH/backup"
         cp -f "$MODPATH/system/etc/fonts.xml" "$MODPATH/backup/fonts.xml"
     fi
+
+    # 同步派生字体配置 (设备 XML 扫描 + fontmm-wght -sync)
+    SYNC_FONT_XMLS
 
     # 校验内置的 Zygisk 字体预加载模块存在 (缺失则 DenyList 应用可能字体异常)
     if [ ! -f "$MODPATH/zygisk/arm64-v8a.so" ]; then

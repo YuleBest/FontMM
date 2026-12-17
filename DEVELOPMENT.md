@@ -239,13 +239,15 @@ python3 dev/check-unicode-coverage.py "Archaic" "Seal"       # 只测指定区�
 
 ### 字体挂载
 
-模块把 5 个用户字体槽位挂载到系统字体文件：
+模块把 7 个用户字体槽位挂载到系统字体文件：
 
 | 槽位        | 用户文件    | 挂载的系统字体文件                                                   | 回退逻辑（字体缺失时）      |
 | ----------- | ----------- | :------------------------------------------------------------------- | --------------------------- |
 | 中文简体    | `hans.ttf`  | `SysSans-Hans-Regular.ttf`、`SysFont-Static-Regular.ttf`、`SysFont-Myanmar.ttf`、`SysFont-Hans-Regular.ttf` | 拒绝安装和应用 |
 | 中文繁体    | `hant.ttf`  | `SysSans-Hant-Regular.ttf`、`SysFont-Hant-Regular.ttf`               | 使用中文简体字体 `hans.ttf` |
 | 英文 & 数字 | `en.ttf`    | `SysSans-En-Regular.ttf`、`SysFont-Regular.ttf`                      | 使用中文简体字体 `hans.ttf` |
+| 日语        | `ja.ttf`    | `FontMM-Ja-Regular.ttf`（多字重另用 `FontMM-Ja-<W>.ttf`）            | 保持系统日语字体           |
+| 韩语        | `ko.ttf`    | `FontMM-Ko-Regular.ttf`（多字重另用 `FontMM-Ko-<W>.ttf`）            | 保持系统韩语字体           |
 | 等宽字体    | `mono.ttf`  | `DroidSansMono.ttf`                                                  | 不挂载                      |
 | Emoji 表情  | `emoji.ttf` | `NotoColorEmoji.ttf`                                                 | 不挂载                      |
 
@@ -256,12 +258,16 @@ python3 dev/check-unicode-coverage.py "Archaic" "Seal"       # 只测指定区�
 > 英文槽位在安装前会经 `fontmm-subset` 检测，含 CJK 字形时自动裁成拉丁子集
 > （issue #10，见上节）。单字体子集为 `FONTS/.en-subset.ttf`，多字重模式为
 > `FONTS/multi/en/.subset-<w>.ttf`，均属中转产物，不是用户槽位。
+>
+> 日语 / 韩语槽位在 `fonts.xml` 中新增独立家族，排在系统原生日/韩家族之前；文件未设置时
+> Android 会跳过缺失字体并继续使用系统原字体。两者不覆盖共享的
+> `NotoSansCJK-Regular.ttc` / `NotoSerifCJK-Regular.ttc`，避免影响另一种语言。
 
 #### 多字重模式映射
 
-`hans` / `hant` / `en` 支持通过 `FONTS/slot-modes.txt` 独立切换 `single` / `multi`，多字重源文件存放于 `FONTS/multi/<slot>/<100..900>.ttf`：
+`hans` / `hant` / `en` / `ja` / `ko` 支持通过 `FONTS/slot-modes.txt` 独立切换 `single` / `multi`，多字重源文件存放于 `FONTS/multi/<slot>/<100..900>.ttf`：
 
-- **文件复用与扩展名**：`400` 档位（或无 `400` 时最接近 `400` 的档位）直接填充原有占位文件（如 `SysSans-Hans-Regular.ttf`），其余已选档位安装至 `system/fonts/FontMM-{Hans,Hant,En}-{100,200,300,500,600,700,800,900}.ttf`（已列入 Zygisk `kFontFiles[]`，按需预热），未选档位自动清理。
+- **文件复用与扩展名**：`400` 档位直接填充 Regular 文件（如 `SysSans-Hans-Regular.ttf` / `FontMM-Ja-Regular.ttf`），其余已选档位安装至 `system/fonts/FontMM-{Hans,Hant,En,Ja,Ko}-{100,200,300,500,600,700,800,900}.ttf`（已列入 Zygisk `kFontFiles[]`，按需预热），未选档位自动清理。
 - **XML 静态映射与就近匹配**：`fontmm-wght` 读取 `FONTS/slot-modes.txt` 与 `FONTS/multi/`，为处于 `multi` 模式的家族生成不含 `<axis tag="wght"/>` 的静态 `<font>` 列表，缺失档位按 `NearestWeight` 指向最接近的已选字重；`hant` / `en` 未配置而回退 `hans` 多字重时，XML 直接指向 `hans` 的系统文件，不重复复制大字体。
 - **往返切换幂等**：`customize.sh` / `apply.sh` 会在首次修改前把纯净 `system/etc/fonts.xml` 备份到 `backup/fonts.xml`，`fontmm-wght` 始终以该备份为基准重写 `fonts.xml` 并 `-sync` 到各派生配置，保证 `可变字体 <-> 多字重` 任意切换与混合模式完全可逆。
 
@@ -297,6 +303,7 @@ python3 dev/check-unicode-coverage.py "Archaic" "Seal"       # 只测指定区�
         │  hans.ttf             │             │  SysFont/SysSans 等  │
         │  hant.ttf (可选)      │             └──────────────────────┘
         │  en.ttf   (可选)      │
+        │  ja/ko.ttf (可选)     │
         └───────────────────────┘
 ```
 
@@ -305,7 +312,7 @@ python3 dev/check-unicode-coverage.py "Archaic" "Seal"       # 只测指定区�
    → 扫描设备系统 XML 生成派生字体配置并备份纯净 `backup/fonts.xml`
    → 调用 `apply.sh` 完成首次字体安装
 2. **换字体阶段**（WebUI）：选择文件 → 写入 `FONTS/slot-modes.txt` 与对应单/多字重文件（不删除另一模式已选文件）→ 调用同一个 `apply.sh`，两条路径行为一致
-3. **`apply.sh` 核心逻辑**：按槽位模式把 `FONTS/` 或 `FONTS/multi/` 中的字体复制到 `system/fonts/`（缺失繁体/英文时回退简体；英文单/多字重均检测并裁掉 CJK 字形），随后统一调用 `fontmm-wght -sync` 生成单字体 `wght` 覆写与多字重静态 XML 映射
+3. **`apply.sh` 核心逻辑**：按槽位模式把 `FONTS/` 或 `FONTS/multi/` 中的字体复制到 `system/fonts/`（缺失繁体/英文时回退简体，日/韩未设置时保持系统字体；英文单/多字重均检测并裁掉 CJK 字形），随后统一调用 `fontmm-wght -sync` 生成单字体 `wght` 覆写与多字重静态 XML 映射
 4. **字体生效**：ColorOS 通过 `/system/etc/fonts.xml` 等配置引用 `SysFont*` / `SysSans*` / `FontMM-*` 字体，
    模块只内置 `fonts.xml` 主配置，各派生配置（`fonts_base.xml` / `fonts_ule.xml` /
    `font_fallback.xml`）由安装时扫描设备系统 XML 生成（缺失时回退内置），统一经 `fontmm-wght -sync` 同步，提升跨 ColorOS 版本兼容性

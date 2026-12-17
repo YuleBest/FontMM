@@ -1496,6 +1496,39 @@
         </font>
     </family>
     <!-- #endif /* OPLUS_FEATURE_FONT_FLIP */ -->
+    <!-- 用户日语字体: 文件不存在时 Android 忽略本家族, 继续使用下方系统日语字体 -->
+    <family lang="ja">
+        <font weight="100" style="normal">FontMM-Ja-Regular.ttf
+            <axis tag="wght" stylevalue="100"/>
+        </font>
+        <font weight="200" style="normal">FontMM-Ja-Regular.ttf
+            <axis tag="wght" stylevalue="200"/>
+        </font>
+        <font weight="300" style="normal">FontMM-Ja-Regular.ttf
+            <axis tag="wght" stylevalue="300"/>
+        </font>
+        <font weight="400" style="normal">FontMM-Ja-Regular.ttf
+            <axis tag="wght" stylevalue="400"/>
+        </font>
+        <font weight="400" style="normal" fallbackFor="serif">FontMM-Ja-Regular.ttf
+            <axis tag="wght" stylevalue="400"/>
+        </font>
+        <font weight="500" style="normal">FontMM-Ja-Regular.ttf
+            <axis tag="wght" stylevalue="500"/>
+        </font>
+        <font weight="600" style="normal">FontMM-Ja-Regular.ttf
+            <axis tag="wght" stylevalue="600"/>
+        </font>
+        <font weight="700" style="normal">FontMM-Ja-Regular.ttf
+            <axis tag="wght" stylevalue="700"/>
+        </font>
+        <font weight="800" style="normal">FontMM-Ja-Regular.ttf
+            <axis tag="wght" stylevalue="800"/>
+        </font>
+        <font weight="900" style="normal">FontMM-Ja-Regular.ttf
+            <axis tag="wght" stylevalue="900"/>
+        </font>
+    </family>
     <family lang="ja">
         <font weight="100" style="normal" index="0" postScriptName="NotoSansCJKJP-Regular">
             NotoSansCJK-Regular.ttc
@@ -1545,6 +1578,39 @@
         <font weight="700" style="normal" postScriptName="NotoSerifHentaigana-ExtraLight">
             NotoSerifHentaigana.ttf
             <axis tag="wght" stylevalue="700"/>
+        </font>
+    </family>
+    <!-- 用户韩语字体: 文件不存在时 Android 忽略本家族, 继续使用下方系统韩语字体 -->
+    <family lang="ko">
+        <font weight="100" style="normal">FontMM-Ko-Regular.ttf
+            <axis tag="wght" stylevalue="100"/>
+        </font>
+        <font weight="200" style="normal">FontMM-Ko-Regular.ttf
+            <axis tag="wght" stylevalue="200"/>
+        </font>
+        <font weight="300" style="normal">FontMM-Ko-Regular.ttf
+            <axis tag="wght" stylevalue="300"/>
+        </font>
+        <font weight="400" style="normal">FontMM-Ko-Regular.ttf
+            <axis tag="wght" stylevalue="400"/>
+        </font>
+        <font weight="400" style="normal" fallbackFor="serif">FontMM-Ko-Regular.ttf
+            <axis tag="wght" stylevalue="400"/>
+        </font>
+        <font weight="500" style="normal">FontMM-Ko-Regular.ttf
+            <axis tag="wght" stylevalue="500"/>
+        </font>
+        <font weight="600" style="normal">FontMM-Ko-Regular.ttf
+            <axis tag="wght" stylevalue="600"/>
+        </font>
+        <font weight="700" style="normal">FontMM-Ko-Regular.ttf
+            <axis tag="wght" stylevalue="700"/>
+        </font>
+        <font weight="800" style="normal">FontMM-Ko-Regular.ttf
+            <axis tag="wght" stylevalue="800"/>
+        </font>
+        <font weight="900" style="normal">FontMM-Ko-Regular.ttf
+            <axis tag="wght" stylevalue="900"/>
         </font>
     </family>
     <family lang="ko">

@@ -3,7 +3,8 @@ import { canApply, copyFont, refreshEnSubset, renderSlots, setApplying, slots } 
 import { getSelectedWghtMode, writeWghtMode } from './wght';
 import { writeSlotModes } from './fontFiles';
 import { applyBtn } from './dom';
-import { FONTS_DIR, MULTI_DIR, MULTI_WEIGHTS } from './constants';
+import { FONTS_DIR, MULTI_DIR, MULTI_SLOT_KEYS, MULTI_WEIGHTS } from './constants';
+import type { MultiSlotKey, SlotKey } from './types';
 
 const logDialog = document.getElementById('log-dialog') as any;
 const logContent = document.getElementById('log-content')!;
@@ -12,7 +13,7 @@ document.getElementById('log-close')?.addEventListener('click', () => {
   logDialog.open = false;
 });
 
-async function syncSingleSlot(key: 'hans' | 'hant' | 'en' | 'mono' | 'emoji'): Promise<void> {
+async function syncSingleSlot(key: SlotKey): Promise<void> {
   const slot = slots[key];
   const dest = `${FONTS_DIR}/${key}.ttf`;
   if (slot.path) {
@@ -22,7 +23,7 @@ async function syncSingleSlot(key: 'hans' | 'hant' | 'en' | 'mono' | 'emoji'): P
   }
 }
 
-async function syncMultiSlot(key: 'hans' | 'hant' | 'en'): Promise<void> {
+async function syncMultiSlot(key: MultiSlotKey): Promise<void> {
   const slot = slots[key];
   const dir = `${MULTI_DIR}/${key}`;
   await exec(`mkdir -p ${shellQuote(dir)}`);
@@ -48,10 +49,12 @@ async function apply() {
       hans: slots.hans.mode,
       hant: slots.hant.mode,
       en: slots.en.mode,
+      ja: slots.ja.mode,
+      ko: slots.ko.mode,
     });
     await writeWghtMode(getSelectedWghtMode());
 
-    for (const key of ['hans', 'hant', 'en'] as const) {
+    for (const key of MULTI_SLOT_KEYS) {
       if (slots[key].mode === 'multi') {
         await syncMultiSlot(key);
       } else {

@@ -52,11 +52,13 @@ const FAKE_FS: Record<string, { dirs: string[]; fonts: string[]; files: string[]
 };
 
 // dev 模式保存内存状态, 便于测试单/多字重切换与页面刷新状态一致
-let mockSlotModes = 'hans=single\nhant=single\nen=single';
+let mockSlotModes = 'hans=single\nhant=single\nen=single\nja=single\nko=single';
 const MOCK_TEST_FONTS = [
   'hans.ttf',
   'hant.ttf',
   'en.ttf',
+  'ja.ttf',
+  'ko.ttf',
   'mono.ttf',
   'emoji.ttf',
   'multi-hans-300.ttf',
@@ -64,6 +66,8 @@ const MOCK_TEST_FONTS = [
   'multi-hans-700.ttf',
   'multi-en-400.ttf',
   'multi-en-700.ttf',
+  'multi-ja-400.ttf',
+  'multi-ko-400.ttf',
 ];
 
 async function mockExec(command: string): Promise<ExecResult> {
@@ -117,6 +121,12 @@ async function mockExec(command: string): Promise<ExecResult> {
     }
     if (mockSlotModes.includes('en=multi')) {
       lines.push('[*] 检查英文多字重 400 (模拟)', '[*] 安装: FontMM-En-700.ttf (模拟)');
+    }
+    if (mockSlotModes.includes('ja=multi')) {
+      lines.push('[*] 安装: FontMM-Ja-Regular.ttf (模拟)');
+    }
+    if (mockSlotModes.includes('ko=multi')) {
+      lines.push('[*] 安装: FontMM-Ko-Regular.ttf (模拟)');
     }
     lines.push('[✓] 字体配置 XML 同步完成 (模拟)', '[*] 全部完成, 重启后生效 (模拟)');
     return fake(lines.join('\n'));

@@ -134,7 +134,7 @@
                 <div class="wght-mode-info">
                   <div class="wght-mode-title">字重覆写模式</div>
                   <div class="wght-mode-sub" id="wght-mode-sub">
-                    可变字体 wght 范围与实际字重等级不符时, 按所选方式覆写 sans-serif 配置
+                    可变字体 wght 范围与实际字重等级不符时, 按所选方式覆写对应语言家族配置
                   </div>
                 </div>
                 <md-outlined-select id="wght-mode-select" label="覆写模式">
@@ -253,6 +253,20 @@
             </div>
             <div class="test-sample" id="test-en">
               The quick brown fox jumps over the lazy dog. 0123456789
+            </div>
+          </md-elevated-card>
+
+          <md-elevated-card class="test-card test-card-editable" data-edit-target="test-ja">
+            <div class="test-section-title">日语 <span class="test-tag" id="ja-tag"></span></div>
+            <div class="test-sample" id="test-ja" lang="ja">
+              吾輩は猫である。名前はまだ無い。ひらがな、カタカナ、漢字。
+            </div>
+          </md-elevated-card>
+
+          <md-elevated-card class="test-card test-card-editable" data-edit-target="test-ko">
+            <div class="test-section-title">韩语 <span class="test-tag" id="ko-tag"></span></div>
+            <div class="test-sample" id="test-ko" lang="ko">
+              다람쥐 헌 쳇바퀴에 타고파. 한글, ABCDE 12345
             </div>
           </md-elevated-card>
 

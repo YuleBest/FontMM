@@ -2,7 +2,7 @@
 # shellcheck shell=ash
 # FontMM apply.sh — 应用字体: 把 FONTS/ 里的字体安装到 system/fonts 并同步 fonts.xml
 # 用法: apply.sh [模块目录]   默认 /data/adb/modules/FontMM
-# 回退逻辑: hant/en 当前模式未配置时回退到 hans; mono/emoji 缺失时恢复系统原字体
+# 回退逻辑: hant/en 当前模式未配置时回退到 hans; ja/ko 未配置时保持系统字体; mono/emoji 缺失时恢复系统原字体
 MODDIR="${1:-/data/adb/modules/FontMM}"
 FONTS_DIR="$MODDIR/FONTS"
 SYS_FONT_DIR="$MODDIR/system/fonts"
@@ -17,6 +17,8 @@ hant_fonts='SysSans-Hant-Regular.ttf
 SysFont-Hant-Regular.ttf'
 en_fonts='SysSans-En-Regular.ttf
 SysFont-Regular.ttf'
+ja_fonts='FontMM-Ja-Regular.ttf'
+ko_fonts='FontMM-Ko-Regular.ttf'
 
 # 多字重扩展文件 (按需生成, 400 复用上方 Regular 占位; 清单与 native/src/fontmm.cpp 保持一致)
 hans_multi_fonts='FontMM-Hans-100.ttf
@@ -43,6 +45,22 @@ FontMM-En-600.ttf
 FontMM-En-700.ttf
 FontMM-En-800.ttf
 FontMM-En-900.ttf'
+ja_multi_fonts='FontMM-Ja-100.ttf
+FontMM-Ja-200.ttf
+FontMM-Ja-300.ttf
+FontMM-Ja-500.ttf
+FontMM-Ja-600.ttf
+FontMM-Ja-700.ttf
+FontMM-Ja-800.ttf
+FontMM-Ja-900.ttf'
+ko_multi_fonts='FontMM-Ko-100.ttf
+FontMM-Ko-200.ttf
+FontMM-Ko-300.ttf
+FontMM-Ko-500.ttf
+FontMM-Ko-600.ttf
+FontMM-Ko-700.ttf
+FontMM-Ko-800.ttf
+FontMM-Ko-900.ttf'
 
 ALL_WEIGHTS="100 200 300 400 500 600 700 800 900"
 
@@ -235,6 +253,8 @@ install_multi_slot() {
 HANS_MODE="$(get_slot_mode hans)"
 HANT_MODE="$(get_slot_mode hant)"
 EN_MODE="$(get_slot_mode en)"
+JA_MODE="$(get_slot_mode ja)"
+KO_MODE="$(get_slot_mode ko)"
 
 HANS_AVAIL=""
 HANS_EFF_MODE="single"
@@ -337,6 +357,50 @@ else
     fi
 fi
 
+echo "[*] 处理日语字体..."
+JA_AVAIL=""
+JA_EFF_MODE="single"
+if [ "$JA_MODE" = "multi" ]; then
+    JA_AVAIL="$(list_multi_weights ja)"
+    if [ -n "$JA_AVAIL" ]; then
+        JA_EFF_MODE="multi"
+        install_multi_slot ja Ja "$JA_AVAIL" "$ja_fonts" "$ja_multi_fonts" 0
+    else
+        echo "[-] 多字重日语未选字重, 保持系统日语字体"
+        clear_files "$ja_multi_fonts"
+        clear_files "$ja_fonts"
+    fi
+elif [ -f "$FONTS_DIR/ja.ttf" ]; then
+    clear_files "$ja_multi_fonts"
+    install_from "$FONTS_DIR/ja.ttf" "$ja_fonts"
+else
+    echo "[-] 未设置日语, 保持系统日语字体"
+    clear_files "$ja_multi_fonts"
+    clear_files "$ja_fonts"
+fi
+
+echo "[*] 处理韩语字体..."
+KO_AVAIL=""
+KO_EFF_MODE="single"
+if [ "$KO_MODE" = "multi" ]; then
+    KO_AVAIL="$(list_multi_weights ko)"
+    if [ -n "$KO_AVAIL" ]; then
+        KO_EFF_MODE="multi"
+        install_multi_slot ko Ko "$KO_AVAIL" "$ko_fonts" "$ko_multi_fonts" 0
+    else
+        echo "[-] 多字重韩语未选字重, 保持系统韩语字体"
+        clear_files "$ko_multi_fonts"
+        clear_files "$ko_fonts"
+    fi
+elif [ -f "$FONTS_DIR/ko.ttf" ]; then
+    clear_files "$ko_multi_fonts"
+    install_from "$FONTS_DIR/ko.ttf" "$ko_fonts"
+else
+    echo "[-] 未设置韩语, 保持系统韩语字体"
+    clear_files "$ko_multi_fonts"
+    clear_files "$ko_fonts"
+fi
+
 echo "[*] 处理等宽字体..."
 if [ -f "$FONTS_DIR/mono.ttf" ]; then
     # 直接替换系统等宽字体 DroidSansMono.ttf (overlay 生效)
@@ -392,6 +456,14 @@ if [ "$WGHT_MODE" -ne 0 ] && [ -f "$MODDIR/tools/wght-range.sh" ]; then
         single_candidates="${single_candidates:+$single_candidates
 }$EN_SRC"
     fi
+    if [ "$JA_MODE" = "single" ] && [ -f "$FONTS_DIR/ja.ttf" ]; then
+        single_candidates="${single_candidates:+$single_candidates
+}$FONTS_DIR/ja.ttf"
+    fi
+    if [ "$KO_MODE" = "single" ] && [ -f "$FONTS_DIR/ko.ttf" ]; then
+        single_candidates="${single_candidates:+$single_candidates
+}$FONTS_DIR/ko.ttf"
+    fi
     while IFS= read -r cand; do
         [ -z "$cand" ] && continue
         [ -f "$cand" ] || continue
@@ -426,13 +498,15 @@ if [ -f "$WGHT_BIN" ]; then
     else
         echo "[✗] 字体配置 XML 同步失败:"
         cat "$FONTS_DIR/wght-apply.log" 2>/dev/null || true
-        if [ "$HANS_EFF_MODE" = "multi" ] || [ "$HANT_EFF_MODE" = "multi" ] || [ "$EN_EFF_MODE" = "multi" ]; then
+        if [ "$HANS_EFF_MODE" = "multi" ] || [ "$HANT_EFF_MODE" = "multi" ] || [ "$EN_EFF_MODE" = "multi" ] ||
+            [ "$JA_EFF_MODE" = "multi" ] || [ "$KO_EFF_MODE" = "multi" ]; then
             exit 1
         fi
     fi
 else
     echo "[!] 未找到 fontmm-wght, 跳过字体配置同步"
-    if [ "$HANS_EFF_MODE" = "multi" ] || [ "$HANT_EFF_MODE" = "multi" ] || [ "$EN_EFF_MODE" = "multi" ]; then
+    if [ "$HANS_EFF_MODE" = "multi" ] || [ "$HANT_EFF_MODE" = "multi" ] || [ "$EN_EFF_MODE" = "multi" ] ||
+        [ "$JA_EFF_MODE" = "multi" ] || [ "$KO_EFF_MODE" = "multi" ]; then
         echo "[✗] 多字重模式依赖 fontmm-wght 更新字体配置, 请重新刷入完整模块"
         exit 1
     fi

@@ -7,7 +7,18 @@ import {
   getEnSubsetSizeText,
   readSlotModes,
 } from './fontFiles';
-import { FONTS_DIR, MULTI_DIR, MULTI_WEIGHTS, TEST_FONT_DIR, WEIGHT_LABELS } from './constants';
+import {
+  FONTS_DIR,
+  MORE_LANGUAGE_SLOT_KEYS,
+  MULTI_DIR,
+  MULTI_SLOT_KEYS,
+  MULTI_WEIGHTS,
+  PRIMARY_SLOT_KEYS,
+  SLOT_KEYS,
+  TEST_FONT_DIR,
+  UTILITY_SLOT_KEYS,
+  WEIGHT_LABELS,
+} from './constants';
 import { nearestWeight } from './fontsXml';
 import { applyBtn } from './dom';
 import type {
@@ -19,7 +30,6 @@ import type {
   WeightLevel,
 } from './types';
 
-export const SLOT_KEYS = ['hans', 'hant', 'en', 'mono', 'emoji'] as const;
 export type { SlotKey };
 
 function createEmptyMultiWeights(): Record<WeightLevel, MultiWeightEntry> {
@@ -58,6 +68,24 @@ export const slots: Record<SlotKey, FontSlot> = {
     fileName: '',
     multiWeights: createEmptyMultiWeights(),
   },
+  ja: {
+    key: 'ja',
+    title: '日语字体',
+    supportsMulti: true,
+    mode: 'single',
+    path: null,
+    fileName: '',
+    multiWeights: createEmptyMultiWeights(),
+  },
+  ko: {
+    key: 'ko',
+    title: '韩语字体',
+    supportsMulti: true,
+    mode: 'single',
+    path: null,
+    fileName: '',
+    multiWeights: createEmptyMultiWeights(),
+  },
   mono: {
     key: 'mono',
     title: '等宽字体',
@@ -83,6 +111,8 @@ const wghtModeSub = document.getElementById('wght-mode-sub');
 
 // 记住上次选择文件的目录, 多字重连续挑选同目录字体时无需重复层层翻找
 let lastPickerDir = '/storage/emulated/0';
+// “更多语言”区域默认折叠，重绘槽位时保持用户当前展开状态
+let moreLanguagesExpanded = false;
 
 // 应用流程进行中: renderSlots 据此禁用/启用应用按钮
 export let applying = false;
@@ -164,6 +194,8 @@ function hansFallbackSummary(): string {
 function slotPlaceholder(slot: FontSlot): string {
   if (slot.path) return slot.fileName;
   if (slot.key === 'hans') return '未选择字体文件';
+  if (slot.key === 'ja') return '未选择，保持系统日语字体';
+  if (slot.key === 'ko') return '未选择，保持系统韩语字体';
   if (isSlotConfigured(slots.hans)) {
     if (slot.key === 'mono') return '未选择，保持系统等宽字体';
     if (slot.key === 'emoji') return '未选择，保持系统 Emoji';
@@ -174,21 +206,21 @@ function slotPlaceholder(slot: FontSlot): string {
 
 // 根据单字体模式是否存在可变字体决定是否启用字重覆写 (多字重槽位 / mono / emoji 不计入)
 export function updateWghtModeDisabled(): void {
-  const hasVar = (['hans', 'hant', 'en'] as const).some(
+  const hasVar = MULTI_SLOT_KEYS.some(
     (k) => slots[k].mode === 'single' && Boolean(slots[k].path) && Boolean(slots[k].isVariable),
   );
-  const hasAnyMulti = (['hans', 'hant', 'en'] as const).some((k) => slots[k].mode === 'multi');
+  const hasAnyMulti = MULTI_SLOT_KEYS.some((k) => slots[k].mode === 'multi');
 
   if (wghtModeSelect) wghtModeSelect.disabled = !hasVar;
   if (wghtModeSub) {
     if (hasVar) {
       wghtModeSub.textContent = hasAnyMulti
         ? '单字体模式下的可变字体 wght 范围与实际字重等级不符时, 覆写对应家族配置 (多字重槽位不受影响)'
-        : '可变字体 wght 范围与实际字重等级不符时, 按所选方式覆写 sans-serif 配置';
+        : '可变字体 wght 范围与实际字重等级不符时, 按所选方式覆写对应语言家族配置';
     } else if (hasAnyMulti) {
       wghtModeSub.textContent = '多字重模式下各档位使用独立字体文件, 字重覆写已自动禁用';
     } else {
-      wghtModeSub.textContent = '当前未选择可变字体 (中文/繁体/英文), 此功能不可用';
+      wghtModeSub.textContent = '当前未选择可变字体 (中/日/韩/英文), 此功能不可用';
     }
   }
 }
@@ -248,6 +280,8 @@ function renderMultiBody(slot: FontSlot, required: boolean): string {
         ? '请至少选择一个字重的字体文件（此项为必选项）'
         : '请点击下方档位选择字体，未选档位将自动匹配最接近字重';
       if (required) bannerCls += ' required';
+    } else if (slot.key === 'ja' || slot.key === 'ko') {
+      bannerText = '未选任何字重，保持系统字体';
     } else if (isSlotConfigured(slots.hans)) {
       bannerText = `未选任何字重，默认回退使用：${hansFallbackSummary()}`;
     } else {
@@ -266,6 +300,8 @@ function renderMultiBody(slot: FontSlot, required: boolean): string {
       text = entry.fileName;
     } else if (selected.length > 0) {
       text = `未选（使用 ${nearestWeight(selected, w)}）`;
+    } else if (slot.key === 'ja' || slot.key === 'ko') {
+      text = '保持系统字体';
     } else if (slot.key !== 'hans' && isSlotConfigured(slots.hans)) {
       text = '回退中文简体';
     } else {
@@ -315,16 +351,15 @@ export function renderSlots() {
   const anyOtherConfigured = Object.values(slots).some(
     (s) => s.key !== 'hans' && isSlotConfigured(s),
   );
-  slotsEl.innerHTML = Object.values(slots)
-    .map((slot) => {
-      const configured = isSlotConfigured(slot);
-      const required = slot.key === 'hans' && !configured && anyOtherConfigured;
-      const body =
-        slot.mode === 'multi' && slot.supportsMulti
-          ? renderMultiBody(slot, required)
-          : renderSingleBody(slot, required);
+  const renderSlotCard = (slot: FontSlot): string => {
+    const configured = isSlotConfigured(slot);
+    const required = slot.key === 'hans' && !configured && anyOtherConfigured;
+    const body =
+      slot.mode === 'multi' && slot.supportsMulti
+        ? renderMultiBody(slot, required)
+        : renderSingleBody(slot, required);
 
-      return `
+    return `
     <md-filled-card class="slot-card ${slot.key === 'hans' ? 'slot-hans' : ''} ${slot.mode === 'multi' ? 'is-multi' : ''} ${configured ? 'selected' : ''}" data-key="${slot.key}" data-mode="${slot.mode}">
       <div class="slot-header">
         <div class="slot-title-group">
@@ -335,8 +370,46 @@ export function renderSlots() {
       ${body}
     </md-filled-card>
   `;
-    })
-    .join('');
+  };
+
+  const configuredMoreLanguages = MORE_LANGUAGE_SLOT_KEYS.filter((key) =>
+    isSlotConfigured(slots[key]),
+  ).length;
+  const moreLanguagesSummary = configuredMoreLanguages
+    ? `日语、韩语 · 已配置 ${configuredMoreLanguages} 项`
+    : '日语、韩语';
+  const moreLanguagesCard = `
+    <md-filled-card class="more-languages-card ${moreLanguagesExpanded ? '' : 'collapsed'}" id="more-languages-card">
+      <button type="button" class="more-languages-header" id="more-languages-toggle" aria-controls="more-languages-body" aria-expanded="${moreLanguagesExpanded ? 'true' : 'false'}">
+        <div class="more-languages-title-group">
+          <span class="more-languages-title">更多语言</span>
+          <span class="more-languages-summary">${moreLanguagesSummary}</span>
+        </div>
+        <md-icon class="more-languages-arrow">expand_more</md-icon>
+      </button>
+      <div class="more-languages-body" id="more-languages-body" ${moreLanguagesExpanded ? '' : 'inert'}>
+        <div class="more-languages-content">
+          <div class="more-languages-slots">
+            ${MORE_LANGUAGE_SLOT_KEYS.map((key) => renderSlotCard(slots[key])).join('\n')}
+          </div>
+        </div>
+      </div>
+    </md-filled-card>
+  `;
+  const primaryCards = PRIMARY_SLOT_KEYS.map((key) => renderSlotCard(slots[key])).join('\n');
+  const utilityCards = UTILITY_SLOT_KEYS.map((key) => renderSlotCard(slots[key])).join('\n');
+  slotsEl.innerHTML = `${primaryCards}\n${moreLanguagesCard}\n${utilityCards}`;
+
+  // 绑定事件: 更多语言折叠区 (默认折叠)
+  const moreLanguagesToggle = slotsEl.querySelector<HTMLButtonElement>('#more-languages-toggle');
+  const moreLanguagesBody = slotsEl.querySelector<HTMLElement>('#more-languages-body');
+  const moreLanguagesCardEl = slotsEl.querySelector<HTMLElement>('#more-languages-card');
+  moreLanguagesToggle?.addEventListener('click', () => {
+    moreLanguagesExpanded = !moreLanguagesExpanded;
+    moreLanguagesCardEl?.classList.toggle('collapsed', !moreLanguagesExpanded);
+    moreLanguagesBody?.toggleAttribute('inert', !moreLanguagesExpanded);
+    moreLanguagesToggle.setAttribute('aria-expanded', String(moreLanguagesExpanded));
+  });
 
   // 绑定事件: 模式切换按钮 (可变字体 / 多字重)
   slotsEl.querySelectorAll<HTMLButtonElement>('.slot-mode-btn').forEach((btn) => {
@@ -419,11 +492,11 @@ export async function copyFont(src: string, dest: string) {
   if (errno !== 0) throw new Error(`复制失败: ${stderr}`);
 }
 
-// 选择用于覆写的 wght 范围: 仅从当前处于单字体模式的 hans/hant/en 收集, 取跨度最小者; 无可变返回 null
+// 选择用于覆写的 wght 范围: 从当前处于单字体模式的多字重槽位收集, 取跨度最小者; 无可变返回 null
 export function pickWghtRange(): { min: number; max: number } | null {
   let best: { min: number; max: number } | null = null;
   let bestSpan = Infinity;
-  for (const key of ['hans', 'hant', 'en'] as const) {
+  for (const key of MULTI_SLOT_KEYS) {
     if (slots[key].mode !== 'single' || !slots[key].path) continue;
     const r = slots[key]?.wghtRange;
     if (!r) continue;
@@ -492,8 +565,8 @@ async function loadExistingFonts() {
   const [available, modes] = await Promise.all([ensureFontsCopy(), readSlotModes()]);
   for (const key of SLOT_KEYS) {
     const slot = slots[key];
-    if (key === 'hans' || key === 'hant' || key === 'en') {
-      slot.mode = modes[key];
+    if (slot.supportsMulti) {
+      slot.mode = modes[key as MultiSlotKey];
     }
     const file = `${key}.ttf`;
     if (available.includes(file)) {

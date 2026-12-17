@@ -1,5 +1,5 @@
-export type SlotKey = 'hans' | 'hant' | 'en' | 'mono' | 'emoji';
-export type MultiSlotKey = 'hans' | 'hant' | 'en';
+export type SlotKey = 'hans' | 'hant' | 'en' | 'ja' | 'ko' | 'mono' | 'emoji';
+export type MultiSlotKey = 'hans' | 'hant' | 'en' | 'ja' | 'ko';
 export type SlotMode = 'single' | 'multi';
 export type WeightLevel = 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900;
 
@@ -15,7 +15,7 @@ export interface MultiWeightEntry {
 export interface FontSlot {
   key: SlotKey;
   title: string;
-  /** 是否支持切换多字重模式 (仅 hans/hant/en) */
+  /** 是否支持切换多字重模式 (仅 hans/hant/en/ja/ko) */
   supportsMulti?: boolean;
   /** 当前模式 ('single'=可变/单字体, 'multi'=多字重) */
   mode: SlotMode;

@@ -20,27 +20,29 @@ type axisStyle int
 const (
 	// axisFull: sans-serif 全轴 (ital/wdth/wght)
 	axisFull axisStyle = iota
-	// axisWghtOnly: sys-sans-en / zh-* 仅 wght 轴
+	// axisWghtOnly: sys-sans-en / zh-* / ja / ko 仅 wght 轴
 	axisWghtOnly
 )
 
 // familySpec 描述一个需要覆写字重的家族及其条目格式
 type familySpec struct {
-	slot          string // 所属逻辑槽位: "en" | "hans" | "hant"
+	slot          string // 所属逻辑槽位: "en" | "hans" | "hant" | "ja" | "ko"
 	openTag       string // 家族起始标签 (用于定位与生成)
 	fontFile      string // 家族引用的字体文件
 	postScript    string // postScriptName 属性 (无则为空)
-	serifFallback bool   // 是否包含 fallbackFor="serif" 的 400 条目 (zh-Hans/zh-Hant)
+	serifFallback bool   // 是否包含 fallbackFor="serif" 的 400 条目
 	axis          axisStyle
+	matchFontFile bool   // 同名 lang 家族可能有多个, 仅匹配包含该字体文件的段
 }
 
-// 所有生效家族: 英文 (sans-serif / sys-sans-en) 与中文 (zh-Hans / zh-Hant) 都要覆盖,
-// 否则中文或英文单独使用时字重映射不生效 (issue #7)
+// 所有生效家族: 英/中/日/韩都要覆盖, 否则对应语言单独使用时字重映射不生效 (issue #7)
 var FamilySpecs = []familySpec{
 	{slot: "en", openTag: `<family name="sans-serif">`, fontFile: "SysFont-Regular.ttf", axis: axisFull},
 	{slot: "en", openTag: `<family name="sys-sans-en">`, fontFile: "SysSans-En-Regular.ttf", postScript: "OPlusSansEn", axis: axisWghtOnly},
 	{slot: "hans", openTag: `<family lang="zh-Hans">`, fontFile: "SysSans-Hans-Regular.ttf", postScript: "OPPO_Sans_4.0_SC", serifFallback: true, axis: axisWghtOnly},
 	{slot: "hant", openTag: `<family lang="zh-Hant,zh-Bopo">`, fontFile: "SysSans-Hant-Regular.ttf", postScript: "OPPO_Sans_4.0_TC", serifFallback: true, axis: axisWghtOnly},
+	{slot: "ja", openTag: `<family lang="ja">`, fontFile: "FontMM-Ja-Regular.ttf", serifFallback: true, axis: axisWghtOnly, matchFontFile: true},
+	{slot: "ko", openTag: `<family lang="ko">`, fontFile: "FontMM-Ko-Regular.ttf", serifFallback: true, axis: axisWghtOnly, matchFontFile: true},
 }
 
 // 主配置文件名 (唯一源) 与纯净备份路径
@@ -68,7 +70,7 @@ const (
 
 // MultiSlotConfig 描述一个生效后的多字重配置 (支持 hant/en 回退到 hans)
 type MultiSlotConfig struct {
-	SourceSlot string // 实际使用的字体来源槽位: "hans" | "hant" | "en"
+	SourceSlot string // 实际使用的字体来源槽位: "hans" | "hant" | "en" | "ja" | "ko"
 	Available  []int  // 已选择的字重列表 (升序, 100..900)
 }
 
@@ -109,6 +111,10 @@ func slotCapName(slot string) string {
 		return "Hans"
 	case "hant":
 		return "Hant"
+	case "ja":
+		return "Ja"
+	case "ko":
+		return "Ko"
 	case "en":
 		return "En"
 	default:
@@ -157,21 +163,35 @@ func fontEntryFor(spec familySpec, weight, axisWght int) string {
             <axis tag="wght" stylevalue="%d" />
         </font>`, weight, spec.fontFile, axisWght)
 	}
+	if spec.postScript == "" {
+		return fmt.Sprintf(`        <font weight="%d" style="normal">%s
+            <axis tag="wght" stylevalue="%d"/>
+        </font>`, weight, spec.fontFile, axisWght)
+	}
 	return fmt.Sprintf(`        <font weight="%d" style="normal"  postScriptName="%s" >%s
             <axis tag="wght" stylevalue="%d"/>
         </font>`, weight, spec.postScript, spec.fontFile, axisWght)
 }
 
-// 生成 zh-Hans/zh-Hant 家族的 fallbackFor="serif" 400 条目。
+// 生成支持 serif fallback 家族的 400 条目。
 // axisWght > 0 时带 wght 轴 (单可变字体): 否则命中 serif fallback 的应用
 // 会拿到字体默认实例, 忽略用户的字重设置 (issue #28)。
 // axisWght == 0 时不带轴 (多字重静态文件本身即目标字重)。
 func serifEntry(spec familySpec, fontFile string, axisWght int) string {
 	if axisWght > 0 {
+		if spec.postScript == "" {
+			return fmt.Sprintf(`        <font weight="400" style="normal" fallbackFor="serif">%s
+            <axis tag="wght" stylevalue="%d"/>
+        </font>`, fontFile, axisWght)
+		}
 		return fmt.Sprintf(`        <font weight="400" style="normal" fallbackFor="serif"
             postScriptName="%s">%s
             <axis tag="wght" stylevalue="%d"/>
         </font>`, spec.postScript, fontFile, axisWght)
+	}
+	if spec.postScript == "" {
+		return fmt.Sprintf(`        <font weight="400" style="normal" fallbackFor="serif">%s
+        </font>`, fontFile)
 	}
 	return fmt.Sprintf(`        <font weight="400" style="normal" fallbackFor="serif"
             postScriptName="%s">%s
@@ -257,6 +277,9 @@ func generateFamily(spec familySpec, weights []int, min, max, mode int, customMa
 // 在完整 XML 中覆写指定家族段; 家族不存在时原样返回
 func replaceFamily(xml string, spec familySpec, mode, min, max int, customMap map[int]int, multi *MultiSlotConfig) string {
 	start := findFamilyStart(xml, spec.openTag)
+	if spec.matchFontFile {
+		start = findFamilyStartByFile(xml, spec.openTag, spec.fontFile)
+	}
 	if start < 0 {
 		return xml
 	}
@@ -297,13 +320,34 @@ func replaceFamily(xml string, spec familySpec, mode, min, max int, customMap ma
 	return xml[:lineStart] + generated + "\n" + xml[lineEnd:]
 }
 
+// 在多个同名 lang 家族中查找包含指定字体的段, 避免误改系统原生日/韩字体家族.
+func findFamilyStartByFile(xml, startTag, fontFile string) int {
+	searchFrom := 0
+	for searchFrom < len(xml) {
+		rel := findFamilyStart(xml[searchFrom:], startTag)
+		if rel < 0 {
+			return -1
+		}
+		start := searchFrom + rel
+		end := matchFamilyClose(xml, start+len(startTag))
+		if end < 0 {
+			return -1
+		}
+		if strings.Contains(xml[start:end], fontFile) {
+			return start
+		}
+		searchFrom = end
+	}
+	return -1
+}
+
 // 覆写全部生效家族 (mode 0 原样返回)
 func ApplyWghtMode(xml string, mode, min, max int, customMap map[int]int) string {
 	return ApplyWghtAndMulti(xml, mode, min, max, customMap, nil)
 }
 
 // ApplyWghtAndMulti 按槽位生效配置同时处理单字体字重覆写与多字重静态映射。
-// slotMulti 的键为槽位名 ("hans" / "hant" / "en"), 非 nil 的槽位按多字重生成, 否则走单字体覆写。
+// slotMulti 的键为槽位名 ("hans" / "hant" / "en" / "ja" / "ko"), 非 nil 的槽位按多字重生成, 否则走单字体覆写。
 func ApplyWghtAndMulti(xml string, mode, min, max int, customMap map[int]int, slotMulti map[string]*MultiSlotConfig) string {
 	result := xml
 	for _, spec := range FamilySpecs {
@@ -436,6 +480,8 @@ func ReadSlotModes(xmlDir string) map[string]SlotMode {
 	modes := map[string]SlotMode{
 		"hans": SlotModeSingle,
 		"hant": SlotModeSingle,
+		"ja":   SlotModeSingle,
+		"ko":   SlotModeSingle,
 		"en":   SlotModeSingle,
 	}
 	data, err := os.ReadFile(filepath.Join(xmlDir, "FONTS", "slot-modes.txt"))
@@ -511,6 +557,14 @@ func ResolveMultiConfigs(xmlDir string) map[string]*MultiSlotConfig {
 		// 单字体模式下未设置 <slot>.ttf 时回退到 hans
 		if !fileExists(filepath.Join(xmlDir, "FONTS", slot+".ttf")) && hansMulti != nil {
 			result[slot] = hansMulti
+		}
+	}
+	for _, slot := range []string{"ja", "ko"} {
+		if modes[slot] != SlotModeMulti {
+			continue
+		}
+		if ws := scanMultiWeights(xmlDir, slot); len(ws) > 0 {
+			result[slot] = &MultiSlotConfig{SourceSlot: slot, Available: ws}
 		}
 	}
 	return result

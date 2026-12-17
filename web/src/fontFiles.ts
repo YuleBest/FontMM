@@ -1,5 +1,13 @@
 import { exec, shellQuote } from './ksu';
-import { FONTS_DIR, MULTI_DIR, MULTI_WEIGHTS, SLOT_MODES_FILE, TEST_FONT_DIR } from './constants';
+import {
+  FONTS_DIR,
+  MULTI_DIR,
+  MULTI_SLOT_KEYS,
+  MULTI_WEIGHTS,
+  SLOT_KEYS,
+  SLOT_MODES_FILE,
+  TEST_FONT_DIR,
+} from './constants';
 import { formatSize } from './fontInfo';
 import type { MultiSlotKey, SlotMode, WeightLevel } from './types';
 
@@ -8,12 +16,11 @@ import type { MultiSlotKey, SlotMode, WeightLevel } from './types';
 //
 // 只复制单字体槽位与多字重槽位的用户字体, 跳过 .en-subset.ttf / .subset-*.ttf 等中转文件。
 // 结尾加 `:` 保证任一可选文件不存在时整体退出码仍为 0 (issue #11)。
-const SLOT_FILES = ['hans.ttf', 'hant.ttf', 'en.ttf', 'mono.ttf', 'emoji.ttf'];
-const MULTI_SLOTS: MultiSlotKey[] = ['hans', 'hant', 'en'];
+const SLOT_FILES = SLOT_KEYS.map((key) => `${key}.ttf`);
 
 export async function ensureFontsCopy(): Promise<string[]> {
   const multiCmds: string[] = [];
-  for (const s of MULTI_SLOTS) {
+  for (const s of MULTI_SLOT_KEYS) {
     for (const w of MULTI_WEIGHTS) {
       multiCmds.push(
         `[ -f '${MULTI_DIR}/${s}/${w}.ttf' ] && cp -f '${MULTI_DIR}/${s}/${w}.ttf' '${TEST_FONT_DIR}/multi-${s}-${w}.ttf'`,
@@ -57,7 +64,13 @@ export async function listFontsDir(): Promise<string[]> {
 
 // 读取槽位模式配置 (FONTS/slot-modes.txt), 缺失时全部默认 'single'
 export async function readSlotModes(): Promise<Record<MultiSlotKey, SlotMode>> {
-  const modes: Record<MultiSlotKey, SlotMode> = { hans: 'single', hant: 'single', en: 'single' };
+  const modes: Record<MultiSlotKey, SlotMode> = {
+    hans: 'single',
+    hant: 'single',
+    en: 'single',
+    ja: 'single',
+    ko: 'single',
+  };
   try {
     const { errno, stdout } = await exec(`cat ${shellQuote(SLOT_MODES_FILE)} 2>/dev/null || true`);
     if (errno !== 0) return modes;
@@ -67,8 +80,8 @@ export async function readSlotModes(): Promise<Record<MultiSlotKey, SlotMode>> {
       if (idx <= 0) continue;
       const k = line.slice(0, idx).trim();
       const v = line.slice(idx + 1).trim();
-      if ((k === 'hans' || k === 'hant' || k === 'en') && (v === 'single' || v === 'multi')) {
-        modes[k] = v;
+      if (MULTI_SLOT_KEYS.includes(k as MultiSlotKey) && (v === 'single' || v === 'multi')) {
+        modes[k as MultiSlotKey] = v;
       }
     }
   } catch {
@@ -79,7 +92,7 @@ export async function readSlotModes(): Promise<Record<MultiSlotKey, SlotMode>> {
 
 // 写入槽位模式配置 (FONTS/slot-modes.txt)
 export async function writeSlotModes(modes: Record<MultiSlotKey, SlotMode>): Promise<void> {
-  const content = `hans=${modes.hans}\nhant=${modes.hant}\nen=${modes.en}`;
+  const content = MULTI_SLOT_KEYS.map((key) => `${key}=${modes[key]}`).join('\n');
   await exec(
     `mkdir -p ${shellQuote(FONTS_DIR)} && printf '%s\\n' ${shellQuote(content)} > ${shellQuote(SLOT_MODES_FILE)}`,
   );
