@@ -74,6 +74,10 @@ install_from() {
             echo "[✗] 复制 $line 失败"
             exit 1
         }
+        chmod 0644 "$SYS_FONT_DIR/$line" || {
+            echo "[✗] 设置 $line 权限失败"
+            exit 1
+        }
         echo "[*] 安装: $line"
     done <<EOF
 $list
@@ -208,6 +212,20 @@ prepare_english_font() {
     return 0
 }
 
+# 英文槽位未配置时回退到中文，但主 `sans-serif` / `sys-sans-en` 家族会优先命中首个
+# 覆盖字形的字体；若把完整中文字体直接装入，会连日语假名/汉字也一起截走。
+# 因此回退字体同样先裁成纯拉丁子集，让 ja/ko 等后续语言家族有机会参与匹配。
+install_english_fallback() {
+    local src="$1"
+    rm -f "$EN_SUBSET"
+    if prepare_english_font "$src" "$EN_SUBSET"; then
+        install_from "$EN_SUBSET" "$en_fonts"
+    else
+        rm -f "$EN_SUBSET"
+        install_from "$src" "$en_fonts"
+    fi
+}
+
 # 取多字重槽位某一档的实际源文件 (英文优先取 .subset-<w>.ttf)
 multi_weight_src() {
     local slot="$1" w="$2" is_en="$3"
@@ -244,6 +262,10 @@ install_multi_slot() {
         src="$(multi_weight_src "$slot" "$w" "$is_en")"
         cp -f "$src" "$SYS_FONT_DIR/FontMM-${cap}-${w}.ttf" || {
             echo "[✗] 复制 FontMM-${cap}-${w}.ttf 失败"
+            exit 1
+        }
+        chmod 0644 "$SYS_FONT_DIR/FontMM-${cap}-${w}.ttf" || {
+            echo "[✗] 设置 FontMM-${cap}-${w}.ttf 权限失败"
             exit 1
         }
         echo "[*] 安装: FontMM-${cap}-${w}.ttf"
@@ -330,9 +352,9 @@ if [ "$EN_MODE" = "multi" ]; then
         rm -f "$EN_SUBSET" "$FONTS_DIR/multi/en"/.subset-*.ttf
         if [ "$HANS_EFF_MODE" = "multi" ]; then
             HANS_REG_W="$(nearest_weight "$HANS_AVAIL" 400)"
-            install_from "$FONTS_DIR/multi/hans/$HANS_REG_W.ttf" "$en_fonts"
+            install_english_fallback "$FONTS_DIR/multi/hans/$HANS_REG_W.ttf"
         else
-            install_from "$FONTS_DIR/hans.ttf" "$en_fonts"
+            install_english_fallback "$FONTS_DIR/hans.ttf"
         fi
     fi
 elif [ -f "$FONTS_DIR/en.ttf" ]; then
@@ -351,9 +373,9 @@ else
     rm -f "$EN_SUBSET" "$FONTS_DIR/multi/en"/.subset-*.ttf
     if [ "$HANS_EFF_MODE" = "multi" ]; then
         HANS_REG_W="$(nearest_weight "$HANS_AVAIL" 400)"
-        install_from "$FONTS_DIR/multi/hans/$HANS_REG_W.ttf" "$en_fonts"
+        install_english_fallback "$FONTS_DIR/multi/hans/$HANS_REG_W.ttf"
     else
-        install_from "$FONTS_DIR/hans.ttf" "$en_fonts"
+        install_english_fallback "$FONTS_DIR/hans.ttf"
     fi
 fi
 

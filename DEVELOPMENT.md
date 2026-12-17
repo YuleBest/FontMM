@@ -257,7 +257,9 @@ python3 dev/check-unicode-coverage.py "Archaic" "Seal"       # 只测指定区�
 >
 > 英文槽位在安装前会经 `fontmm-subset` 检测，含 CJK 字形时自动裁成拉丁子集
 > （issue #10，见上节）。单字体子集为 `FONTS/.en-subset.ttf`，多字重模式为
-> `FONTS/multi/en/.subset-<w>.ttf`，均属中转产物，不是用户槽位。
+> `FONTS/multi/en/.subset-<w>.ttf`，均属中转产物，不是用户槽位。英文槽位未设置或
+> 多字重为空、回退使用中文时，同样会先裁成拉丁子集，避免 `sans-serif` /
+> `sys-sans-en` 主家族覆盖后续的日语、韩语等语言回退。
 >
 > 日语 / 韩语槽位在 `fonts.xml` 中新增独立家族，排在系统原生日/韩家族之前；文件未设置时
 > Android 会跳过缺失字体并继续使用系统原字体。两者不覆盖共享的
@@ -270,6 +272,7 @@ python3 dev/check-unicode-coverage.py "Archaic" "Seal"       # 只测指定区�
 - **文件复用与扩展名**：`400` 档位直接填充 Regular 文件（如 `SysSans-Hans-Regular.ttf` / `FontMM-Ja-Regular.ttf`），其余已选档位安装至 `system/fonts/FontMM-{Hans,Hant,En,Ja,Ko}-{100,200,300,500,600,700,800,900}.ttf`（已列入 Zygisk `kFontFiles[]`，按需预热），未选档位自动清理。
 - **XML 静态映射与就近匹配**：`fontmm-wght` 读取 `FONTS/slot-modes.txt` 与 `FONTS/multi/`，为处于 `multi` 模式的家族生成不含 `<axis tag="wght"/>` 的静态 `<font>` 列表，缺失档位按 `NearestWeight` 指向最接近的已选字重；`hant` / `en` 未配置而回退 `hans` 多字重时，XML 直接指向 `hans` 的系统文件，不重复复制大字体。
 - **往返切换幂等**：`customize.sh` / `apply.sh` 会在首次修改前把纯净 `system/etc/fonts.xml` 备份到 `backup/fonts.xml`，`fontmm-wght` 始终以该备份为基准重写 `fonts.xml` 并 `-sync` 到各派生配置，保证 `可变字体 <-> 多字重` 任意切换与混合模式完全可逆。
+- **权限**：`apply.sh` 写入 `system/fonts/` 的字体统一设为 `0644`，确保浏览器沙箱、WebView renderer 和字体服务都能读取新安装的 `FontMM-*` 字体。
 
 ### 补充字库
 
