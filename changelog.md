@@ -1,5 +1,9 @@
 # Changelog
 
+## 未发布
+
+- **兼容 NoMount / Hybrid Mount 的 VFS 后端**（issue #27）：字体与派生字体配置改为同目录临时文件写完后原子替换，不再原地截断系统正在映射的文件，避免共享 page cache 的 VFS 让旧 mmap 触发 SIGBUS、进而软重启
+
 ## v26.11.0-beta.1
 
 - **新增「多字重模式」（按槽位独立切换）**（issue #25）：为提供独立粗细文件（如 Thin / Light / Regular / Medium / Bold / Black）的静态字体包提供完整支持

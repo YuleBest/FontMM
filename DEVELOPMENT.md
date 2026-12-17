@@ -264,6 +264,13 @@ python3 dev/check-unicode-coverage.py "Archaic" "Seal"       # 只测指定区�
 > 日语 / 韩语槽位在 `fonts.xml` 中新增独立家族，排在系统原生日/韩家族之前；文件未设置时
 > Android 会跳过缺失字体并继续使用系统原字体。两者不覆盖共享的
 > `NotoSansCJK-Regular.ttc` / `NotoSerifCJK-Regular.ttc`，避免影响另一种语言。
+>
+> **原子发布（issue #27）**：`apply.sh` 更新字体时先写入 `system/fonts/` 同目录临时文件，
+> 完成后再 `rename` 到目标路径，绝不原地截断已暴露给系统的文件；`fontmm-wght` 对主/派生
+> XML 采用同样方式。NoMount 等 VFS 元模块会让虚拟 inode 共享真实文件的 page cache 与
+> mmap，原地截断会使已有映射触发 SIGBUS。原子替换保证旧映射继续读取完整的旧 inode，
+> 新打开会按挂载后端切换到新 inode，或继续读取完整旧 inode，重启后统一取得新内容；
+> 因此无需探测或避开 VFS 后端。
 
 #### 多字重模式映射
 
@@ -301,7 +308,7 @@ python3 dev/check-unicode-coverage.py "Archaic" "Seal"       # 只测指定区�
 └───────────────────┼─────────────────────────────────────┘
                     │ sh /data/adb/modules/FontMM/apply.sh
                     ▼
-        ┌───────────────────────┐   cp -f     ┌──────────────────────┐
+        ┌───────────────────────┐ 原子替换    ┌──────────────────────┐
         │  FONTS/ 用户字体      │ ──────────► │  system/fonts/       │
         │  hans.ttf             │             │  SysFont/SysSans 等  │
         │  hant.ttf (可选)      │             └──────────────────────┘
@@ -315,7 +322,7 @@ python3 dev/check-unicode-coverage.py "Archaic" "Seal"       # 只测指定区�
    → 扫描设备系统 XML 生成派生字体配置并备份纯净 `backup/fonts.xml`
    → 调用 `apply.sh` 完成首次字体安装
 2. **换字体阶段**（WebUI）：选择文件 → 写入 `FONTS/slot-modes.txt` 与对应单/多字重文件（不删除另一模式已选文件）→ 调用同一个 `apply.sh`，两条路径行为一致
-3. **`apply.sh` 核心逻辑**：按槽位模式把 `FONTS/` 或 `FONTS/multi/` 中的字体复制到 `system/fonts/`（缺失繁体/英文时回退简体，日/韩未设置时保持系统字体；英文单/多字重均检测并裁掉 CJK 字形），随后统一调用 `fontmm-wght -sync` 生成单字体 `wght` 覆写与多字重静态 XML 映射
+3. **`apply.sh` 核心逻辑**：按槽位模式把 `FONTS/` 或 `FONTS/multi/` 中的字体原子发布到 `system/fonts/`（缺失繁体/英文时回退简体，日/韩未设置时保持系统字体；英文单/多字重均检测并裁掉 CJK 字形），随后统一调用 `fontmm-wght -sync` 原子更新单字体 `wght` 覆写与多字重静态 XML 映射
 4. **字体生效**：ColorOS 通过 `/system/etc/fonts.xml` 等配置引用 `SysFont*` / `SysSans*` / `FontMM-*` 字体，
    模块只内置 `fonts.xml` 主配置，各派生配置（`fonts_base.xml` / `fonts_ule.xml` /
    `font_fallback.xml`）由安装时扫描设备系统 XML 生成（缺失时回退内置），统一经 `fontmm-wght -sync` 同步，提升跨 ColorOS 版本兼容性

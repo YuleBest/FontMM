@@ -66,18 +66,54 @@ ALL_WEIGHTS="100 200 300 400 500 600 700 800 900"
 
 mkdir -p "$SYS_FONT_DIR"
 
+# 当前正在发布的临时文件; 脚本退出时由 trap 清理。
+ATOMIC_INSTALL_TMP=""
+cleanup_atomic_install_tmp() {
+    if [ -n "$ATOMIC_INSTALL_TMP" ]; then
+        rm -f "$ATOMIC_INSTALL_TMP"
+        ATOMIC_INSTALL_TMP=""
+    fi
+}
+trap cleanup_atomic_install_tmp 0
+trap 'cleanup_atomic_install_tmp; exit 1' HUP INT TERM
+
+# 原子安装字体: 先把完整内容写入目标目录内的临时文件, 设置好权限后再 rename。
+# 不原地覆盖目标, 避免 NoMount 等共享 page cache/mmap 的 VFS 因 O_TRUNC 触发 SIGBUS
+# (issue #27)。目标路径必须位于真实的模块目录, 不能传 /system 下的虚拟路径。
+atomic_install() {
+    local src="$1" name="$2"
+    local dest="$SYS_FONT_DIR/$name"
+    local tmp="$SYS_FONT_DIR/.$name.fontmm-tmp.$$"
+
+    if [ -d "$dest" ]; then
+        echo "[✗] 替换 $name 失败: 目标路径是目录"
+        return 1
+    fi
+    rm -f "$tmp"
+    ATOMIC_INSTALL_TMP="$tmp"
+    if ! cp -f "$src" "$tmp"; then
+        echo "[✗] 复制 $name 失败"
+        cleanup_atomic_install_tmp
+        return 1
+    fi
+    if ! chmod 0644 "$tmp"; then
+        echo "[✗] 设置 $name 权限失败"
+        cleanup_atomic_install_tmp
+        return 1
+    fi
+    if ! mv -f "$tmp" "$dest"; then
+        echo "[✗] 替换 $name 失败"
+        cleanup_atomic_install_tmp
+        return 1
+    fi
+    ATOMIC_INSTALL_TMP=""
+}
+
 install_from() {
     local src="$1" list="$2" line=""
     while IFS= read -r line; do
         [ -z "$line" ] && continue
-        cp -f "$src" "$SYS_FONT_DIR/$line" || {
-            echo "[✗] 复制 $line 失败"
-            exit 1
-        }
-        chmod 0644 "$SYS_FONT_DIR/$line" || {
-            echo "[✗] 设置 $line 权限失败"
-            exit 1
-        }
+        atomic_install "$src" "$line" || exit 1
         echo "[*] 安装: $line"
     done <<EOF
 $list
@@ -260,14 +296,7 @@ install_multi_slot() {
     for w in $avail; do
         [ "$w" -eq 400 ] && continue
         src="$(multi_weight_src "$slot" "$w" "$is_en")"
-        cp -f "$src" "$SYS_FONT_DIR/FontMM-${cap}-${w}.ttf" || {
-            echo "[✗] 复制 FontMM-${cap}-${w}.ttf 失败"
-            exit 1
-        }
-        chmod 0644 "$SYS_FONT_DIR/FontMM-${cap}-${w}.ttf" || {
-            echo "[✗] 设置 FontMM-${cap}-${w}.ttf 权限失败"
-            exit 1
-        }
+        atomic_install "$src" "FontMM-${cap}-${w}.ttf" || exit 1
         echo "[*] 安装: FontMM-${cap}-${w}.ttf"
     done
 }
@@ -444,7 +473,7 @@ if [ -f "$FONTS_DIR/emoji.ttf" ]; then
 else
     echo "[-] 未设置 Emoji 字体, 恢复默认"
     if [ -f "$MODDIR/backup/NotoColorEmoji.ttf" ]; then
-        cp -f "$MODDIR/backup/NotoColorEmoji.ttf" "$SYS_FONT_DIR/NotoColorEmoji.ttf"
+        atomic_install "$MODDIR/backup/NotoColorEmoji.ttf" "NotoColorEmoji.ttf" || exit 1
     fi
 fi
 
@@ -520,10 +549,7 @@ if [ -f "$WGHT_BIN" ]; then
     else
         echo "[✗] 字体配置 XML 同步失败:"
         cat "$FONTS_DIR/wght-apply.log" 2>/dev/null || true
-        if [ "$HANS_EFF_MODE" = "multi" ] || [ "$HANT_EFF_MODE" = "multi" ] || [ "$EN_EFF_MODE" = "multi" ] ||
-            [ "$JA_EFF_MODE" = "multi" ] || [ "$KO_EFF_MODE" = "multi" ]; then
-            exit 1
-        fi
+        exit 1
     fi
 else
     echo "[!] 未找到 fontmm-wght, 跳过字体配置同步"

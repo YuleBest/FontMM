@@ -2,6 +2,7 @@ package wght
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -270,6 +271,183 @@ func TestApplyToDirSyncMode0(t *testing.T) {
 		}
 		if string(data) != base {
 			t.Errorf("派生配置 %s 内容不一致", rel)
+		}
+	}
+}
+
+func TestWriteFileAtomicReplacement(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "fonts.xml")
+	if pattern := atomicTempPattern(target); !strings.Contains(pattern, ".fontmm-tmp-") || strings.HasSuffix(pattern, ".xml") {
+		t.Fatalf("临时文件模板不符合约定: %q", pattern)
+	}
+	oldContent := strings.Repeat("old-content-", 256)
+	if err := os.WriteFile(target, []byte(oldContent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldFile, err := os.Open(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer oldFile.Close()
+
+	newContent := "new"
+	if err := writeFileAtomic(target, []byte(newContent)); err != nil {
+		t.Fatalf("writeFileAtomic: %v", err)
+	}
+
+	gotOld, err := io.ReadAll(oldFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotOld) != oldContent {
+		t.Errorf("旧句柄内容被改变: got %q, want %q", gotOld, oldContent)
+	}
+	gotNew, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotNew) != newContent {
+		t.Errorf("新路径内容 = %q, want %q", gotNew, newContent)
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o644 {
+		t.Errorf("目标权限 = %o, want 644", info.Mode().Perm())
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "fonts.xml" {
+		t.Errorf("目录中存在临时文件残留: %v", entries)
+	}
+}
+
+func TestWriteFileAtomicRenameFailureKeepsTarget(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "fonts.xml")
+	if err := os.Mkdir(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := filepath.Join(target, "keep")
+	if err := os.WriteFile(sentinel, []byte("unchanged"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := writeFileAtomic(target, []byte("new")); err == nil {
+		t.Fatal("目标为目录时 writeFileAtomic 应失败")
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.IsDir() {
+		t.Fatal("失败后原目标目录被替换")
+	}
+	got, err := os.ReadFile(sentinel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "unchanged" {
+		t.Errorf("失败后原目标内容被改变: %q", got)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "fonts.xml" {
+		t.Errorf("失败后存在临时文件残留: %v", entries)
+	}
+}
+
+func TestApplyToDirAtomicWrites(t *testing.T) {
+	dir := t.TempDir()
+	oldXML := "<?xml version=\"1.0\"?>\n<familyset>\n" +
+		"    <family name=\"sans-serif\">\n" +
+		"        <!-- " + strings.Repeat("padding-", 1024) + " -->\n" +
+		"        <font weight=\"100\" style=\"normal\">SysFont-Regular.ttf</font>\n" +
+		"    </family>\n" +
+		"</familyset>\n"
+	targets := append([]string{SourceXMLRel}, DerivedXMLRel...)
+	oldFiles := make(map[string]*os.File, len(targets))
+	wantPaths := make(map[string]bool, len(targets))
+	for _, rel := range targets {
+		p := filepath.Join(dir, rel)
+		wantPaths[filepath.Clean(p)] = true
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(oldXML), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Open(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		oldFiles[rel] = f
+		t.Cleanup(func() { _ = f.Close() })
+	}
+
+	changed, err := ApplyToDir(dir, 2, 150, 700, nil, true)
+	if err != nil {
+		t.Fatalf("ApplyToDir: %v", err)
+	}
+	if changed != len(targets) {
+		t.Fatalf("changed = %d, want %d", changed, len(targets))
+	}
+	newSource, err := os.ReadFile(filepath.Join(dir, SourceXMLRel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(newSource) >= len(oldXML) {
+		t.Fatalf("测试前提失败: 新内容长度 %d 应短于旧内容 %d", len(newSource), len(oldXML))
+	}
+	for _, rel := range targets {
+		gotOld, err := io.ReadAll(oldFiles[rel])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(gotOld) != oldXML {
+			t.Errorf("%s 旧句柄未保留旧内容", rel)
+		}
+		p := filepath.Join(dir, rel)
+		gotNew, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(gotNew) != string(newSource) {
+			t.Errorf("%s 新内容与 fonts.xml 不一致", rel)
+		}
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o644 {
+			t.Errorf("%s 权限 = %o, want 644", rel, info.Mode().Perm())
+		}
+	}
+
+	var gotPaths []string
+	if err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			gotPaths = append(gotPaths, filepath.Clean(path))
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(gotPaths) != len(wantPaths) {
+		t.Errorf("存在临时文件残留: got %v, want %v", gotPaths, wantPaths)
+	}
+	for _, p := range gotPaths {
+		if !wantPaths[p] {
+			t.Errorf("存在意外文件残留: %s", p)
 		}
 	}
 }

@@ -32,7 +32,7 @@ type familySpec struct {
 	postScript    string // postScriptName 属性 (无则为空)
 	serifFallback bool   // 是否包含 fallbackFor="serif" 的 400 条目
 	axis          axisStyle
-	matchFontFile bool   // 同名 lang 家族可能有多个, 仅匹配包含该字体文件的段
+	matchFontFile bool // 同名 lang 家族可能有多个, 仅匹配包含该字体文件的段
 }
 
 // 所有生效家族: 英/中/日/韩都要覆盖, 否则对应语言单独使用时字重映射不生效 (issue #7)
@@ -570,6 +570,40 @@ func ResolveMultiConfigs(xmlDir string) map[string]*MultiSlotConfig {
 	return result
 }
 
+func atomicTempPattern(path string) string {
+	return "." + filepath.Base(path) + ".fontmm-tmp-*"
+}
+
+// writeFileAtomic 将 data 写入同目录临时文件并原子替换 path，避免原地截断。
+func writeFileAtomic(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), atomicTempPattern(path))
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	renamed := false
+	defer func() {
+		if !renamed {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmpPath, 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	renamed = true
+	return nil
+}
+
 // ApplyToDir 覆写模块根目录下的主配置 fonts.xml; sync 为 true 时复制到各派生配置
 // 优先从 backup/fonts.xml 读取纯净模板 (存在时), 保证 single/multi 往返切换幂等。
 // 返回覆写/同步的文件总数
@@ -588,7 +622,7 @@ func ApplyToDir(xmlDir string, mode, min, max int, customMap map[int]int, sync b
 	replaced := ApplyWghtAndMulti(string(baseData), mode, min, max, customMap, slotMulti)
 	changed := 0
 	if replaced != string(currentData) {
-		if err := os.WriteFile(src, []byte(replaced), 0o644); err != nil {
+		if err := writeFileAtomic(src, []byte(replaced)); err != nil {
 			return changed, fmt.Errorf("写入失败 %s: %w", SourceXMLRel, err)
 		}
 		changed++
@@ -602,7 +636,7 @@ func ApplyToDir(xmlDir string, mode, min, max int, customMap map[int]int, sync b
 			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 				return changed, fmt.Errorf("创建目录失败 %s: %w", filepath.Dir(p), err)
 			}
-			if err := os.WriteFile(p, []byte(replaced), 0o644); err != nil {
+			if err := writeFileAtomic(p, []byte(replaced)); err != nil {
 				return changed, fmt.Errorf("同步失败 %s: %w", rel, err)
 			}
 			changed++
