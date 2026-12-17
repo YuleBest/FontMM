@@ -75,11 +75,24 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
 
-      - name: Upload artifacts
+      - name: Upload preplace artifact
         uses: actions/upload-artifact@v4
         with:
-          name: fontmm-build
+          name: fontmm-preplace
           path: |
-            dist/*.zip
-            dist/*.zip.sha256
+            dist/*_preplace.zip
+            dist/*_preplace.zip.sha256
           retention-days: 14
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Upload template artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fontmm-template
+          path: |
+            dist/*_template.zip
+            dist/*_template.zip.sha256
+          retention-days: 14
+          if-no-files-found: error
+          compression-level: 0
