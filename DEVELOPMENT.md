@@ -348,6 +348,10 @@ python3 dev/check-unicode-coverage.py "Archaic" "Seal"       # 只测指定区�
    `Release` 工作流随即构建并上传 4 个资产（template / preplace 的 zip 与 `.sha256`）
 6. 等 `Release` 工作流成功后，验证 `update.json` 的 `zipUrl` 可达（HTTP 200）——
    资产上传完成前该链接是 404
+7. Release 工作流上传完资产后会自动触发 Gitea 镜像同步，并按历史格式创建或更新
+   Gitea 预发布：正文复用 GitHub Release 说明，下载区使用 GitHub 资产摘要生成
+   “国内加速源 / GitHub 源”链接，不向 Gitea 重复上传附件。该步骤依赖 GitHub
+   Repository Secret `GITEA_TOKEN`（Gitea 仓库写权限）。
 
 > 本地 `pnpm build` 只用于本地测试与实机验证；发布产物一律以 CI 为准。
 

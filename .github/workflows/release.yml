@@ -84,3 +84,17 @@ jobs:
             dist/*.zip.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # 等四个资产上传完成后，用 GitHub API 中的资产摘要与 Release 正文
+      # 同步创建/更新 Gitea 预发布；内容和下载链接格式与历史 Release 保持一致。
+      - name: Sync Gitea release
+        run: node dev/sync-gitea-release.mjs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          GITEA_URL: https://git.yule.best
+          GITEA_REPO: YuleBest/FontMM
+          GITEA_TARGET: main
+          GITEA_ACCELERATOR_URL: https://gh.yule.best
