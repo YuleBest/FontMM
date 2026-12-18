@@ -12,7 +12,7 @@
   <a href="#特性">特性</a> | <a href="#安装">安装</a> | <a href="#使用">使用</a> | <a href="#常见问题">常见问题</a> | <a href="#致谢">致谢</a> | <a href="#许可">许可</a><br>
 </div>
 
-## 特性
+<br />
 
 <div align="center">
   <table>
@@ -53,25 +53,25 @@
 
 每个 Release 提供两个压缩包，区别仅在于是否预置字体：
 
-| 包名               | 内容                                         | 适用场景                                                     |
-| ------------------ | -------------------------------------------- | ------------------------------------------------------------ |
-| `..._preplace.zip` | 含预置简体字体 `FONTS/hans.ttf`（OPPO Sans） | **全新安装**，刷入后开箱即用                                 |
+| 包名               | 内容                                         | 适用场景                                                                                                                      |
+| ------------------ | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `..._preplace.zip` | 含预置简体字体 `FONTS/hans.ttf`（OPPO Sans） | **全新安装**，刷入后开箱即用                                                                                                  |
 | `..._template.zip` | `FONTS/` 为空目录                            | **更新模块**，自动继承旧模块字体，包体积更小，若用此版全新安装，需自行在 `FONTS/` 至少放入简体字体 `hans.ttf`，否则安装会失败 |
 
 ### 安装依赖
 
 按你的 Root 管理器完成下表配置：
 
-| 依赖           | KernelSU 及分支                                              | Magisk 及分支                                                |
-| -------------- | ------------------------------------------------------------ | ------------------------------------------------------------ |
-| **元模块**     | 已测试：[mountify](https://github.com/backslashxx/mountify/releases), [hybrid_mount](https://github.com/Hybrid-Mount/meta-hybrid_mount)。若管理器支持元模块则**必须**安装，否则模块无法挂载。参见[什么是元模块](https://kernelsu.org/zh_CN/guide/metamodule.html)。 | 不需要                                                       |
-| **Zygisk**     | [Zygisk Next](https://github.com/Dr-TSNG/ZygiskNext/releases) 或 [ReZygisk](https://github.com/PerformanC/ReZygisk/releases) | 在设置中启用内置 Zygisk                                      |
-| **WebUI 支持** | 管理器自带，无需额外安装                                     | 需外置 App：[WebUI X Portable](https://github.com/MMRLApp/WebUI-X-Portable) 或 [KsuWebUI Standalone](https://github.com/5ec1cff/KsuWebUIStandalone) |
+| 依赖           | KernelSU 及分支                                                                                                                                                                                                                                                     | Magisk 及分支                                                                                                                                       |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **元模块**     | 已测试：[mountify](https://github.com/backslashxx/mountify/releases), [hybrid_mount](https://github.com/Hybrid-Mount/meta-hybrid_mount)。若管理器支持元模块则**必须**安装，否则模块无法挂载。参见[什么是元模块](https://kernelsu.org/zh_CN/guide/metamodule.html)。 | 不需要                                                                                                                                              |
+| **Zygisk**     | [Zygisk Next](https://github.com/Dr-TSNG/ZygiskNext/releases) 或 [ReZygisk](https://github.com/PerformanC/ReZygisk/releases)                                                                                                                                        | 在设置中启用内置 Zygisk                                                                                                                             |
+| **WebUI 支持** | 管理器自带，无需额外安装                                                                                                                                                                                                                                            | 需外置 App：[WebUI X Portable](https://github.com/MMRLApp/WebUI-X-Portable) 或 [KsuWebUI Standalone](https://github.com/5ec1cff/KsuWebUIStandalone) |
 
 补充说明：
 
 - **Zygisk 只能启用一个**：Magisk 内置 Zygisk 与独立提供者不可同时启用。使用 ReZygisk 等独立实现时，请关闭 Magisk 内置 Zygisk。
-- **Zygisk Next 用户**：需在其 WebUI 中把「排除列表策略」改为**仅还原挂载**。 
+- **Zygisk Next 用户**：需在其 WebUI 中把「排除列表策略」改为**仅还原挂载**。
 
   <img src="./docs/assets/zygisk-next_仅还原挂载演示.webp" alt="Zygisk Next 排除列表策略设为仅还原挂载" width="460" />
 
