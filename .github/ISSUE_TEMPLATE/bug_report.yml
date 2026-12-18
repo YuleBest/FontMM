@@ -1,0 +1,79 @@
+name: Bug 反馈
+description: 报告模块使用中遇到的异常或问题
+title: "[Bug] "
+body:
+  - type: textarea
+    id: actual
+    attributes:
+      label: 现状描述
+      description: 实际发生了什么？可附上复现步骤
+      placeholder: 例如：在「配置」页选择字体并应用，重启后中文仍显示为系统默认字体。
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 正常情况下该怎么样
+      description: 你期望的正确表现是什么
+      placeholder: 例如：重启后中文应显示为所选的字体。
+    validations:
+      required: true
+
+  - type: input
+    id: module-version
+    attributes:
+      label: 模块版本号
+      description: 可在 WebUI 主页或 Root 管理器的模块信息中查看
+      placeholder: 例如：v26.12.0-beta.1 (26120001)
+    validations:
+      required: true
+
+  - type: input
+    id: metamodule
+    attributes:
+      label: 元模块名称及版本号
+      description: 若使用 Magisk 不需要元模块，请填写「无」
+      placeholder: 例如：mountify v1.1.0 / hybrid_mount v2.0.0 / 无
+    validations:
+      required: true
+
+  - type: input
+    id: root-manager
+    attributes:
+      label: Root 管理器名称及版本号
+      placeholder: 例如：Magisk v29.0 / KernelSU v1.0.1 / APatch v0.11.0
+    validations:
+      required: true
+
+  - type: input
+    id: android-version
+    attributes:
+      label: Android 版本号
+      placeholder: 例如：16 / 17
+    validations:
+      required: true
+
+  - type: input
+    id: os-version
+    attributes:
+      label: 系统 (OS) 名称及版本号
+      placeholder: 例如：ColorOS 16.0.1 (PJD110_16.0.1.xxx)
+    validations:
+      required: true
+
+  - type: textarea
+    id: attachments
+    attributes:
+      label: 录屏、截图或日志（可选）
+      description: 直接拖入文件即可上传，或粘贴相关日志
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: searched
+    attributes:
+      label: 确认事项
+      options:
+        - label: 我已搜索过 issues，没有发现相同问题
+          required: true
