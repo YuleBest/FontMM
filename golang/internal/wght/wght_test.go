@@ -647,7 +647,7 @@ func TestApplyMultiJapaneseAndKorean(t *testing.T) {
 		"ja": {SourceSlot: "ja", Available: []int{400, 700}},
 		"ko": {SourceSlot: "ko", Available: []int{400, 800}},
 	}
-	out := ApplyWghtAndMulti(xml, 0, 100, 900, nil, multi)
+	out := ApplyWghtAndMulti(xml, 0, 100, 900, nil, multi, nil)
 	for _, want := range []string{
 		">FontMM-Ja-Regular.ttf</font>",
 		">FontMM-Ja-700.ttf</font>",
@@ -695,5 +695,144 @@ func TestResolveMultiConfigsLanguageSlots(t *testing.T) {
 	}
 	if got["hant"] == nil || got["hant"].SourceSlot != "hans" {
 		t.Errorf("繁体未设置时仍应回退简体: %#v", got["hant"])
+	}
+}
+
+func writeTestFile(t *testing.T, dir, rel, content string) {
+	t.Helper()
+	p := filepath.Join(dir, rel)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func followHansTestXML() string {
+	return "<familyset>\n" +
+		"    <family lang=\"ja\">\n" +
+		"        <font weight=\"100\" style=\"normal\">FontMM-Ja-Regular.ttf\n" +
+		"            <axis tag=\"wght\" stylevalue=\"100\"/>\n        </font>\n" +
+		"        <font weight=\"400\" style=\"normal\">FontMM-Ja-Regular.ttf\n" +
+		"            <axis tag=\"wght\" stylevalue=\"400\"/>\n        </font>\n" +
+		"        <font weight=\"700\" style=\"normal\">FontMM-Ja-Regular.ttf\n" +
+		"            <axis tag=\"wght\" stylevalue=\"700\"/>\n        </font>\n" +
+		"    </family>\n" +
+		"    <family lang=\"ja\">\n" +
+		"        <font weight=\"400\" style=\"normal\">NotoSansCJK-Regular.ttc</font>\n" +
+		"    </family>\n" +
+		"    <family lang=\"ko\">\n" +
+		"        <font weight=\"400\" style=\"normal\">FontMM-Ko-Regular.ttf\n" +
+		"            <axis tag=\"wght\" stylevalue=\"400\"/>\n        </font>\n" +
+		"    </family>\n" +
+		"    <family lang=\"ko\">\n" +
+		"        <font weight=\"400\" style=\"normal\">NotoSansCJK-Regular.ttc</font>\n" +
+		"    </family>\n" +
+		"</familyset>\n"
+}
+
+// 开启日韩跟随简体: 单字体模式下日/韩未配置时改用简体字体文件, mode 0 也需生效
+func TestFollowHansSingleMode(t *testing.T) {
+	dir := t.TempDir()
+	xmlData := followHansTestXML()
+	writeTestFile(t, dir, SourceXMLRel, xmlData)
+	writeTestFile(t, dir, BackupXMLRel, xmlData)
+	writeTestFile(t, dir, "FONTS/hans.ttf", "hans")
+	writeTestFile(t, dir, "FONTS/ja-ko-follow.txt", "1\n")
+
+	if _, err := ApplyToDir(dir, 0, 100, 900, nil, false); err != nil {
+		t.Fatalf("ApplyToDir: %v", err)
+	}
+	got, _ := os.ReadFile(filepath.Join(dir, SourceXMLRel))
+	out := string(got)
+	if strings.Contains(out, "FontMM-Ja-Regular.ttf") || strings.Contains(out, "FontMM-Ko-Regular.ttf") {
+		t.Errorf("跟随简体后不应再引用 FontMM-Ja/Ko 字体:\n%s", out)
+	}
+	// ja: 100/400/serif/700 + ko: 400/serif
+	if strings.Count(out, "SysSans-Hans-Regular.ttf") != 6 {
+		t.Errorf("ja 与 ko 应全部指向简体字体:\n%s", out)
+	}
+	if strings.Count(out, "NotoSansCJK-Regular.ttc") != 2 {
+		t.Errorf("系统原日/韩字体家族应保持不变:\n%s", out)
+	}
+
+	// 关闭跟随后恢复原 XML (mode 0 不处理)
+	writeTestFile(t, dir, "FONTS/ja-ko-follow.txt", "0\n")
+	if _, err := ApplyToDir(dir, 0, 100, 900, nil, false); err != nil {
+		t.Fatalf("ApplyToDir(follow off): %v", err)
+	}
+	got, _ = os.ReadFile(filepath.Join(dir, SourceXMLRel))
+	if string(got) != xmlData {
+		t.Errorf("关闭跟随后未恢复原始 XML:\n%s", got)
+	}
+}
+
+// 开启日韩跟随简体: 简体多字重时日/韩引用简体的多字重文件
+func TestFollowHansMultiMode(t *testing.T) {
+	dir := t.TempDir()
+	xmlData := followHansTestXML()
+	writeTestFile(t, dir, SourceXMLRel, xmlData)
+	writeTestFile(t, dir, BackupXMLRel, xmlData)
+	writeTestFile(t, dir, "FONTS/ja-ko-follow.txt", "1\n")
+	writeTestFile(t, dir, "FONTS/slot-modes.txt", "hans=multi\nja=single\nko=multi\n")
+	writeTestFile(t, dir, "FONTS/multi/hans/400.ttf", "400")
+	writeTestFile(t, dir, "FONTS/multi/hans/700.ttf", "700")
+
+	slotMulti := ResolveMultiConfigs(dir)
+	for _, slot := range []string{"ja", "ko"} {
+		m := slotMulti[slot]
+		if m == nil || m.SourceSlot != "hans" || len(m.Available) != 2 || m.Available[0] != 400 || m.Available[1] != 700 {
+			t.Errorf("%s 应跟随简体多字重: %+v", slot, m)
+		}
+	}
+	if _, err := ApplyToDir(dir, 0, 100, 900, nil, false); err != nil {
+		t.Fatalf("ApplyToDir: %v", err)
+	}
+	got, _ := os.ReadFile(filepath.Join(dir, SourceXMLRel))
+	out := string(got)
+	if strings.Contains(out, "FontMM-Ja-Regular.ttf") || strings.Contains(out, "FontMM-Ko-Regular.ttf") {
+		t.Errorf("跟随简体后不应再引用 FontMM-Ja/Ko 字体:\n%s", out)
+	}
+	for _, want := range []string{
+		`<font weight="100" style="normal">SysSans-Hans-Regular.ttf</font>`,
+		`<font weight="700" style="normal">FontMM-Hans-700.ttf</font>`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("多字重跟随映射缺失 %s:\n%s", want, out)
+		}
+	}
+	if strings.Count(out, "NotoSansCJK-Regular.ttc") != 2 {
+		t.Errorf("系统原日/韩字体家族应保持不变:\n%s", out)
+	}
+}
+
+// 日/韩自身已配置字体时不受跟随开关影响
+func TestFollowHansSkipsConfiguredSlot(t *testing.T) {
+	dir := t.TempDir()
+	xmlData := followHansTestXML()
+	writeTestFile(t, dir, SourceXMLRel, xmlData)
+	writeTestFile(t, dir, BackupXMLRel, xmlData)
+	writeTestFile(t, dir, "FONTS/hans.ttf", "hans")
+	writeTestFile(t, dir, "FONTS/ja.ttf", "ja")
+	writeTestFile(t, dir, "FONTS/ja-ko-follow.txt", "1\n")
+
+	followSlots := ResolveFollowSlots(dir)
+	if followSlots["ja"] {
+		t.Errorf("已配置的 ja 不应跟随简体: %v", followSlots)
+	}
+	if !followSlots["ko"] {
+		t.Errorf("未配置的 ko 应跟随简体: %v", followSlots)
+	}
+	if _, err := ApplyToDir(dir, 0, 100, 900, nil, false); err != nil {
+		t.Fatalf("ApplyToDir: %v", err)
+	}
+	got, _ := os.ReadFile(filepath.Join(dir, SourceXMLRel))
+	out := string(got)
+	if !strings.Contains(out, "<family lang=\"ja\">\n        <font weight=\"100\" style=\"normal\">FontMM-Ja-Regular.ttf") {
+		t.Errorf("已配置的 ja 家族不应被改写:\n%s", out)
+	}
+	if strings.Contains(out, "FontMM-Ko-Regular.ttf") {
+		t.Errorf("未配置的 ko 应跟随简体:\n%s", out)
 	}
 }

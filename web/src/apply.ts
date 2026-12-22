@@ -1,7 +1,15 @@
 import { exec, shellQuote, toast } from './ksu';
-import { canApply, copyFont, refreshEnSubset, renderSlots, setApplying, slots } from './slots';
+import {
+  canApply,
+  copyFont,
+  isFollowHansEnabled,
+  refreshEnSubset,
+  renderSlots,
+  setApplying,
+  slots,
+} from './slots';
 import { getSelectedWghtMode, writeWghtMode } from './wght';
-import { writeSlotModes } from './fontFiles';
+import { writeFollowHans, writeSlotModes } from './fontFiles';
 import { applyBtn } from './dom';
 import { FONTS_DIR, MULTI_DIR, MULTI_SLOT_KEYS, MULTI_WEIGHTS } from './constants';
 import type { MultiSlotKey, SlotKey } from './types';
@@ -53,6 +61,7 @@ async function apply() {
       ko: slots.ko.mode,
     });
     await writeWghtMode(getSelectedWghtMode());
+    await writeFollowHans(isFollowHansEnabled());
 
     for (const key of MULTI_SLOT_KEYS) {
       if (slots[key].mode === 'multi') {

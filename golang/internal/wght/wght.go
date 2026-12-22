@@ -275,7 +275,8 @@ func generateFamily(spec familySpec, weights []int, min, max, mode int, customMa
 }
 
 // 在完整 XML 中覆写指定家族段; 家族不存在时原样返回
-func replaceFamily(xml string, spec familySpec, mode, min, max int, customMap map[int]int, multi *MultiSlotConfig) string {
+// followHans 为 true 且非多字重时, 将日/韩家族指向简体字体文件 (并去掉模板 postScriptName)
+func replaceFamily(xml string, spec familySpec, mode, min, max int, customMap map[int]int, multi *MultiSlotConfig, followHans bool) string {
 	start := findFamilyStart(xml, spec.openTag)
 	if spec.matchFontFile {
 		start = findFamilyStartByFile(xml, spec.openTag, spec.fontFile)
@@ -288,16 +289,21 @@ func replaceFamily(xml string, spec familySpec, mode, min, max int, customMap ma
 		return xml
 	}
 	block := xml[start:end]
-	if multi == nil && mode == 0 {
+	if multi == nil && mode == 0 && !followHans {
 		return xml
 	}
-	// 字重集选择: 多字重 / 裁切保留原家族声明字重 (兼容设备 XML, 含 1000),
+	// 字重集选择: 多字重 / 裁切 / 跟随简体时保留原家族声明字重 (兼容设备 XML, 含 1000),
 	// 平均分配固定 9 档完整粗细, 自定义映射由映射文件的键决定
 	weights := Weights
-	if multi != nil || mode == 1 {
+	if multi != nil || mode == 1 || (mode == 0 && followHans) {
 		if ex := extractWeights(block); len(ex) > 0 {
 			weights = ex
 		}
+	}
+	genSpec := spec
+	if followHans && multi == nil {
+		genSpec.fontFile = "SysSans-Hans-Regular.ttf"
+		genSpec.postScript = ""
 	}
 	// 整行替换 (含行首缩进与闭合标签后的换行), 保持与原有段一致的缩进
 	lineStart := start
@@ -315,7 +321,7 @@ func replaceFamily(xml string, spec familySpec, mode, min, max int, customMap ma
 	if multi != nil {
 		generated = generateMultiFamily(spec, weights, *multi)
 	} else {
-		generated = generateFamily(spec, weights, min, max, mode, customMap)
+		generated = generateFamily(genSpec, weights, min, max, mode, customMap)
 	}
 	return xml[:lineStart] + generated + "\n" + xml[lineEnd:]
 }
@@ -341,24 +347,26 @@ func findFamilyStartByFile(xml, startTag, fontFile string) int {
 	return -1
 }
 
-// 覆写全部生效家族 (mode 0 原样返回)
+// ApplyWghtMode 覆写全部生效家族 (mode 0 原样返回)
 func ApplyWghtMode(xml string, mode, min, max int, customMap map[int]int) string {
-	return ApplyWghtAndMulti(xml, mode, min, max, customMap, nil)
+	return ApplyWghtAndMulti(xml, mode, min, max, customMap, nil, nil)
 }
 
 // ApplyWghtAndMulti 按槽位生效配置同时处理单字体字重覆写与多字重静态映射。
 // slotMulti 的键为槽位名 ("hans" / "hant" / "en" / "ja" / "ko"), 非 nil 的槽位按多字重生成, 否则走单字体覆写。
-func ApplyWghtAndMulti(xml string, mode, min, max int, customMap map[int]int, slotMulti map[string]*MultiSlotConfig) string {
+// followSlots 标记未选字体时跟随中文简体的日/韩槽位 (更换为简体字体文件, mode 0 下也需覆写)。
+func ApplyWghtAndMulti(xml string, mode, min, max int, customMap map[int]int, slotMulti map[string]*MultiSlotConfig, followSlots map[string]bool) string {
 	result := xml
 	for _, spec := range FamilySpecs {
 		var multi *MultiSlotConfig
 		if slotMulti != nil {
 			multi = slotMulti[spec.slot]
 		}
-		if multi == nil && mode == 0 {
+		followHans := followSlots != nil && followSlots[spec.slot]
+		if multi == nil && mode == 0 && !followHans {
 			continue
 		}
-		result = replaceFamily(result, spec, mode, min, max, customMap, multi)
+		result = replaceFamily(result, spec, mode, min, max, customMap, multi, followHans)
 	}
 	return result
 }
@@ -516,6 +524,23 @@ func fileExists(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
+// ReadFollowHans 读取 FONTS/ja-ko-follow.txt: "1" 表示日/韩未选字体时跟随中文简体
+func ReadFollowHans(xmlDir string) bool {
+	data, err := os.ReadFile(filepath.Join(xmlDir, "FONTS", "ja-ko-follow.txt"))
+	if err != nil {
+		return false
+	}
+	return strings.TrimSpace(string(data)) == "1"
+}
+
+// slotHasOwnFont 判断槽位在当前模式下是否已有自己的字体文件
+func slotHasOwnFont(xmlDir, slot string, modes map[string]SlotMode) bool {
+	if modes[slot] == SlotModeMulti {
+		return len(scanMultiWeights(xmlDir, slot)) > 0
+	}
+	return fileExists(filepath.Join(xmlDir, "FONTS", slot+".ttf"))
+}
+
 // scanMultiWeights 扫描 FONTS/multi/<slot>/<w>.ttf 中已设置的字重档位 (升序)
 func scanMultiWeights(xmlDir, slot string) []int {
 	var out []int
@@ -529,9 +554,10 @@ func scanMultiWeights(xmlDir, slot string) []int {
 }
 
 // ResolveMultiConfigs 根据 FONTS/slot-modes.txt 与 FONTS/ 实际字体计算各槽位多字重配置。
-// hant/en 在自身模式下无字体时自动回退到 hans 的实际生效模式。
+// hant/en 在自身模式下无字体时自动回退到 hans 的实际生效模式; 开启跟随后日/韩未配置时同样跟随 hans。
 func ResolveMultiConfigs(xmlDir string) map[string]*MultiSlotConfig {
 	modes := ReadSlotModes(xmlDir)
+	follow := ReadFollowHans(xmlDir)
 	result := map[string]*MultiSlotConfig{}
 
 	var hansMulti *MultiSlotConfig
@@ -561,11 +587,38 @@ func ResolveMultiConfigs(xmlDir string) map[string]*MultiSlotConfig {
 	}
 	for _, slot := range []string{"ja", "ko"} {
 		if modes[slot] != SlotModeMulti {
+			// 单字体模式下开启跟随且未设置自身字体时, 回退简体多字重
+			if follow && !fileExists(filepath.Join(xmlDir, "FONTS", slot+".ttf")) && hansMulti != nil {
+				result[slot] = hansMulti
+			}
 			continue
 		}
 		if ws := scanMultiWeights(xmlDir, slot); len(ws) > 0 {
 			result[slot] = &MultiSlotConfig{SourceSlot: slot, Available: ws}
+			continue
 		}
+		// 多字重模式下 0 个字重时, 开启跟随则回退简体多字重
+		if follow && hansMulti != nil {
+			result[slot] = hansMulti
+		}
+	}
+	return result
+}
+
+// ResolveFollowSlots 返回开启「日韩字体跟随简体中文」且当前模式未配置自身字体的日/韩槽位
+func ResolveFollowSlots(xmlDir string) map[string]bool {
+	if !ReadFollowHans(xmlDir) {
+		return nil
+	}
+	modes := ReadSlotModes(xmlDir)
+	result := map[string]bool{}
+	for _, slot := range []string{"ja", "ko"} {
+		if !slotHasOwnFont(xmlDir, slot, modes) {
+			result[slot] = true
+		}
+	}
+	if len(result) == 0 {
+		return nil
 	}
 	return result
 }
@@ -619,7 +672,8 @@ func ApplyToDir(xmlDir string, mode, min, max int, customMap map[int]int, sync b
 		baseData = b
 	}
 	slotMulti := ResolveMultiConfigs(xmlDir)
-	replaced := ApplyWghtAndMulti(string(baseData), mode, min, max, customMap, slotMulti)
+	followSlots := ResolveFollowSlots(xmlDir)
+	replaced := ApplyWghtAndMulti(string(baseData), mode, min, max, customMap, slotMulti, followSlots)
 	changed := 0
 	if replaced != string(currentData) {
 		if err := writeFileAtomic(src, []byte(replaced)); err != nil {

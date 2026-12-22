@@ -98,6 +98,28 @@ export async function writeSlotModes(modes: Record<MultiSlotKey, SlotMode>): Pro
   );
 }
 
+// 日韩字体未选时是否跟随中文简体 (FONTS/ja-ko-follow.txt: "1" 开启, "0" 关闭)
+export const FOLLOW_HANS_FILE = `${FONTS_DIR}/ja-ko-follow.txt`;
+
+export async function readFollowHans(): Promise<boolean> {
+  try {
+    const { errno, stdout } = await exec(`cat ${shellQuote(FOLLOW_HANS_FILE)} 2>/dev/null || true`);
+    return errno === 0 && stdout.trim() === '1';
+  } catch {
+    return false;
+  }
+}
+
+export async function writeFollowHans(enabled: boolean): Promise<void> {
+  try {
+    await exec(
+      `mkdir -p ${shellQuote(FONTS_DIR)} && printf '%s\\n' '${enabled ? '1' : '0'}' > ${shellQuote(FOLLOW_HANS_FILE)}`,
+    );
+  } catch {
+    // 忽略写入失败
+  }
+}
+
 // 英文字体子集文件: apply.sh 子集化成功时写入 FONTS/.en-subset.ttf (issue #10),
 // 安装到 system/fonts 的就是它, 大小通常比原字体小两个数量级 (issue #14)。
 export const EN_SUBSET_FILE = `${FONTS_DIR}/.en-subset.ttf`;

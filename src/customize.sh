@@ -67,7 +67,7 @@ IMPORT_OLD_FONTS() {
 
     mkdir -p "$MOD_WORK_PATH"
     local f=""
-    for f in hans.ttf hant.ttf en.ttf ja.ttf ko.ttf mono.ttf emoji.ttf slot-modes.txt wght-mode.txt wght-map.txt; do
+    for f in hans.ttf hant.ttf en.ttf ja.ttf ko.ttf mono.ttf emoji.ttf slot-modes.txt wght-mode.txt wght-map.txt ja-ko-follow.txt; do
         if [ -f "$old_fonts/$f" ]; then
             if cp -f "$old_fonts/$f" "$MOD_WORK_PATH/$f"; then
                 log_succ "已从旧模块继承: $f"

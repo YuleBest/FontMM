@@ -53,6 +53,7 @@ const FAKE_FS: Record<string, { dirs: string[]; fonts: string[]; files: string[]
 
 // dev 模式保存内存状态, 便于测试单/多字重切换与页面刷新状态一致
 let mockSlotModes = 'hans=single\nhant=single\nen=single\nja=single\nko=single';
+let mockFollowHans = '0';
 const MOCK_TEST_FONTS = [
   'hans.ttf',
   'hant.ttf',
@@ -109,6 +110,16 @@ async function mockExec(command: string): Promise<ExecResult> {
       return fake('');
     }
     return slow(mockSlotModes);
+  }
+
+  // 日韩跟随简体: 读取/写入模拟
+  if (command.includes('ja-ko-follow.txt')) {
+    if (command.includes('printf')) {
+      const m = command.match(/printf '%s\\n' '([^']*)'/);
+      if (m) mockFollowHans = m[1];
+      return fake('');
+    }
+    return slow(mockFollowHans);
   }
 
   if (command.includes('mkdir -p')) return fake('');

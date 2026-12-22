@@ -5,6 +5,7 @@ import {
   ensureFontsCopy,
   getEnMultiSubsetSizes,
   getEnSubsetSizeText,
+  readFollowHans,
   readSlotModes,
 } from './fontFiles';
 import {
@@ -154,6 +155,19 @@ export function canApply(): boolean {
   return isSlotConfigured(slots.hans);
 }
 
+// 高级配置: 日韩字体未选择时是否跟随中文简体
+export let followHansEnabled = false;
+
+export function isFollowHansEnabled(): boolean {
+  return followHansEnabled;
+}
+
+export function setFollowHansEnabled(v: boolean): void {
+  if (followHansEnabled === v) return;
+  followHansEnabled = v;
+  renderSlots();
+}
+
 function pickFontFor(key: SlotKey): void {
   fontPicker.show(lastPickerDir, (path, name) => {
     rememberDir(path);
@@ -194,8 +208,15 @@ function hansFallbackSummary(): string {
 function slotPlaceholder(slot: FontSlot): string {
   if (slot.path) return slot.fileName;
   if (slot.key === 'hans') return '未选择字体文件';
-  if (slot.key === 'ja') return '未选择，保持系统日语字体';
-  if (slot.key === 'ko') return '未选择，保持系统韩语字体';
+  if (slot.key === 'ja' || slot.key === 'ko') {
+    if (followHansEnabled) {
+      const target = isSlotConfigured(slots.hans)
+        ? `跟随：${hansFallbackSummary()}`
+        : '跟随中文简体';
+      return `未选择，${target}`;
+    }
+    return slot.key === 'ja' ? '未选择，保持系统日语字体' : '未选择，保持系统韩语字体';
+  }
   if (isSlotConfigured(slots.hans)) {
     if (slot.key === 'mono') return '未选择，保持系统等宽字体';
     if (slot.key === 'emoji') return '未选择，保持系统 Emoji';
@@ -281,7 +302,9 @@ function renderMultiBody(slot: FontSlot, required: boolean): string {
         : '请点击下方档位选择字体，未选档位将自动匹配最接近字重';
       if (required) bannerCls += ' required';
     } else if (slot.key === 'ja' || slot.key === 'ko') {
-      bannerText = '未选任何字重，保持系统字体';
+      bannerText = followHansEnabled
+        ? `未选任何字重，${isSlotConfigured(slots.hans) ? `跟随：${hansFallbackSummary()}` : '跟随中文简体'}`
+        : '未选任何字重，保持系统字体';
     } else if (isSlotConfigured(slots.hans)) {
       bannerText = `未选任何字重，默认回退使用：${hansFallbackSummary()}`;
     } else {
@@ -301,7 +324,7 @@ function renderMultiBody(slot: FontSlot, required: boolean): string {
     } else if (selected.length > 0) {
       text = `未选（使用 ${nearestWeight(selected, w)}）`;
     } else if (slot.key === 'ja' || slot.key === 'ko') {
-      text = '保持系统字体';
+      text = followHansEnabled ? '跟随中文简体' : '保持系统字体';
     } else if (slot.key !== 'hans' && isSlotConfigured(slots.hans)) {
       text = '回退中文简体';
     } else {
@@ -562,7 +585,12 @@ export async function refreshEnSubset(): Promise<void> {
 
 // 打开 WebUI 时: 复制 FONTS/ 到 fonts-test, 读取已有字体与模式配置填充卡片
 async function loadExistingFonts() {
-  const [available, modes] = await Promise.all([ensureFontsCopy(), readSlotModes()]);
+  const [available, modes, followHans] = await Promise.all([
+    ensureFontsCopy(),
+    readSlotModes(),
+    readFollowHans(),
+  ]);
+  followHansEnabled = followHans;
   for (const key of SLOT_KEYS) {
     const slot = slots[key];
     if (slot.supportsMulti) {

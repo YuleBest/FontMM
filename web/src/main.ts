@@ -1,6 +1,7 @@
 import './material';
 // 各功能模块在导入时完成自身初始化 (绑定事件/加载数据)
 import './slots';
+import './followHans';
 import './wght';
 import './apply';
 import './testFonts';

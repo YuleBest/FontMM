@@ -306,6 +306,11 @@ HANT_MODE="$(get_slot_mode hant)"
 EN_MODE="$(get_slot_mode en)"
 JA_MODE="$(get_slot_mode ja)"
 KO_MODE="$(get_slot_mode ko)"
+FOLLOW_HANS=0
+if [ -f "$FONTS_DIR/ja-ko-follow.txt" ]; then
+    follow_raw="$(tr -d ' \t\r\n' <"$FONTS_DIR/ja-ko-follow.txt" 2>/dev/null || true)"
+    [ "$follow_raw" = "1" ] && FOLLOW_HANS=1
+fi
 
 HANS_AVAIL=""
 HANS_EFF_MODE="single"
@@ -417,7 +422,7 @@ if [ "$JA_MODE" = "multi" ]; then
         JA_EFF_MODE="multi"
         install_multi_slot ja Ja "$JA_AVAIL" "$ja_fonts" "$ja_multi_fonts" 0
     else
-        echo "[-] 多字重日语未选字重, 保持系统日语字体"
+        [ "$FOLLOW_HANS" -eq 1 ] && echo "[-] 多字重日语未选字重, 跟随简体中文" || echo "[-] 多字重日语未选字重, 保持系统日语字体"
         clear_files "$ja_multi_fonts"
         clear_files "$ja_fonts"
     fi
@@ -425,7 +430,7 @@ elif [ -f "$FONTS_DIR/ja.ttf" ]; then
     clear_files "$ja_multi_fonts"
     install_from "$FONTS_DIR/ja.ttf" "$ja_fonts"
 else
-    echo "[-] 未设置日语, 保持系统日语字体"
+    [ "$FOLLOW_HANS" -eq 1 ] && echo "[-] 未设置日语, 跟随简体中文" || echo "[-] 未设置日语, 保持系统日语字体"
     clear_files "$ja_multi_fonts"
     clear_files "$ja_fonts"
 fi
@@ -439,7 +444,7 @@ if [ "$KO_MODE" = "multi" ]; then
         KO_EFF_MODE="multi"
         install_multi_slot ko Ko "$KO_AVAIL" "$ko_fonts" "$ko_multi_fonts" 0
     else
-        echo "[-] 多字重韩语未选字重, 保持系统韩语字体"
+        [ "$FOLLOW_HANS" -eq 1 ] && echo "[-] 多字重韩语未选字重, 跟随简体中文" || echo "[-] 多字重韩语未选字重, 保持系统韩语字体"
         clear_files "$ko_multi_fonts"
         clear_files "$ko_fonts"
     fi
@@ -447,7 +452,7 @@ elif [ -f "$FONTS_DIR/ko.ttf" ]; then
     clear_files "$ko_multi_fonts"
     install_from "$FONTS_DIR/ko.ttf" "$ko_fonts"
 else
-    echo "[-] 未设置韩语, 保持系统韩语字体"
+    [ "$FOLLOW_HANS" -eq 1 ] && echo "[-] 未设置韩语, 跟随简体中文" || echo "[-] 未设置韩语, 保持系统韩语字体"
     clear_files "$ko_multi_fonts"
     clear_files "$ko_fonts"
 fi

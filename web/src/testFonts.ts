@@ -1,4 +1,4 @@
-import { getSelectedMultiWeights, isSlotConfigured, slots } from './slots';
+import { getSelectedMultiWeights, isFollowHansEnabled, isSlotConfigured, slots } from './slots';
 import { listFontsDir } from './fontFiles';
 import { MULTI_SLOT_KEYS, MULTI_WEIGHTS } from './constants';
 import { nearestWeight } from './fontsXml';
@@ -118,12 +118,13 @@ export async function loadTestFonts(): Promise<void> {
     loaded.set(key, await loadSlotFamily(key, available));
   }
 
-  // fallback 逻辑: hant/en 未配置时回退 hans; ja/ko 未配置时保持系统字体
+  // fallback 逻辑: hant/en 未配置时回退 hans; ja/ko 未配置时跟随 hans (开关开启) 或保持系统字体
+  const followHans = isFollowHansEnabled();
   const hans = loaded.get('hans') ? TEST_FAMILIES.hans : 'sans-serif';
   const hant = loaded.get('hant') ? TEST_FAMILIES.hant : hans;
   const en = loaded.get('en') ? TEST_FAMILIES.en : hans;
-  const ja = loaded.get('ja') ? TEST_FAMILIES.ja : 'sans-serif';
-  const ko = loaded.get('ko') ? TEST_FAMILIES.ko : 'sans-serif';
+  const ja = loaded.get('ja') ? TEST_FAMILIES.ja : followHans ? hans : 'sans-serif';
+  const ko = loaded.get('ko') ? TEST_FAMILIES.ko : followHans ? hans : 'sans-serif';
 
   const hansLabel = isSlotConfigured(slots.hans) ? describeSlot('hans') : null;
   const hantLabel = isSlotConfigured(slots.hant) ? describeSlot('hant') : null;
@@ -138,8 +139,14 @@ export async function loadTestFonts(): Promise<void> {
   setTag('hans-tag', hansLabel || '未设置, 使用系统字体');
   setTag('hant-tag', hantLabel || (hansLabel ? `回退 ${hansLabel}` : '未设置, 使用系统字体'));
   setTag('en-tag', enLabel || (hansLabel ? `回退 ${hansLabel}` : '未设置, 使用系统字体'));
-  setTag('ja-tag', jaLabel || '未设置, 保持系统日语字体');
-  setTag('ko-tag', koLabel || '未设置, 保持系统韩语字体');
+  setTag(
+    'ja-tag',
+    jaLabel || (followHans ? `跟随 ${hansLabel ?? '中文简体'}` : '未设置, 保持系统日语字体'),
+  );
+  setTag(
+    'ko-tag',
+    koLabel || (followHans ? `跟随 ${hansLabel ?? '中文简体'}` : '未设置, 保持系统韩语字体'),
+  );
   setTag('weight-tag', `使用 ${hansLabel ?? '系统字体'}`);
 
   const varSlot: FontSlot | null =
