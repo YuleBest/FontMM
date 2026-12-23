@@ -6,6 +6,8 @@
 
 用于 ColorOS 字体自定义的 Magisk 模块，内置 WebUI 以及一些好用的功能，开源免费。
 
+**中文简体** · [English](README_en.md)
+
 [![Release][release-badge]][release-url]
 [![Downloads][downloads-badge]][downloads-url]
 [![License][license-badge]][license-url]
