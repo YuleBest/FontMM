@@ -196,5 +196,5 @@ A：不会。裁剪会完整保留可变字体的字重轴，字重覆写不受�
 [stars-url]: https://github.com/YuleBest/FontMM/stargazers
 [license-badge]: https://img.shields.io/github/license/YuleBest/FontMM?label=License
 [license-url]: LICENSE
-[deepwiki-badge]: https://deepwiki.com/badge.svg
+[deepwiki-badge]: docs/assets/deepwiki-badge.svg
 [deepwiki-url]: https://deepwiki.com/YuleBest/FontMM
